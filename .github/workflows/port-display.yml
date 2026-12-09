@@ -75,8 +75,13 @@ jobs:
             fi
           fi
           if ! grep -q "get_unused_fd_start_flags" include/linux/file.h; then
-            sed -i '/get_unused_fd_flags/i int get_unused_fd_start_flags(unsigned int flags);' include/linux/file.h || true
-            grep -n "get_unused_fd" include/linux/file.h | head -3
+            # copy the prototype verbatim: the helper takes more than one arg
+            grep "get_unused_fd_start_flags" /tmp/up/include/linux/file.h > /tmp/proto.txt || true
+            cat /tmp/proto.txt
+            if [ -s /tmp/proto.txt ]; then
+              sed -i "/get_unused_fd_flags/r /tmp/proto.txt" include/linux/file.h || true
+            fi
+            grep -n "get_unused_fd" include/linux/file.h | head -4
           fi
 
       - name: Install dependencies
