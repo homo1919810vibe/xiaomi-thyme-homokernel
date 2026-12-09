@@ -87,26 +87,26 @@ jobs:
             grep -n "get_unused_fd" include/linux/file.h | head -4
           fi
 
-      - name: Port the two remaining display symbols
+      - name: Replace drm_sysfs.c with the upstream version
         run: |
           set -e
-          # Both come from UtsavBalar's drivers/gpu/drm/drm_sysfs.c
-          if ! grep -q "connector_kdev" drivers/gpu/drm/drm_sysfs.c; then
-            grep -n "^struct device \*connector_kdev" /tmp/up/drivers/gpu/drm/drm_sysfs.c > /tmp/l1.txt || true
-            cat /tmp/l1.txt
-            [ -s /tmp/l1.txt ] && sed -n "$(cut -d: -f1 /tmp/l1.txt)p" /tmp/up/drivers/gpu/drm/drm_sysfs.c >> drivers/gpu/drm/drm_sysfs.c
-            echo "ported connector_kdev"
-          fi
-          if ! grep -q "color_transform_pcc_cfg" drivers/gpu/drm/drm_sysfs.c; then
-            awk '/^struct drm_msm_pcc color_transform_pcc_cfg = \{/,/^\};/' /tmp/up/drivers/gpu/drm/drm_sysfs.c > /tmp/pcc.txt || true
-            wc -l /tmp/pcc.txt
-            if [ -s /tmp/pcc.txt ]; then
-              printf '\n' >> drivers/gpu/drm/drm_sysfs.c
-              cat /tmp/pcc.txt >> drivers/gpu/drm/drm_sysfs.c
-              echo "ported color_transform_pcc_cfg"
+          # Patching drm_sysfs.c piecemeal cascades: the file uses display
+          # headers and dsi APIs that only exist alongside this tree.
+          # Replace it wholesale instead, then make sure the headers it
+          # includes are present.
+          cp -f /tmp/up/drivers/gpu/drm/drm_sysfs.c drivers/gpu/drm/drm_sysfs.c
+          echo "replaced drm_sysfs.c"
+
+          echo "=== headers it includes ==="
+          grep -n "#include" drivers/gpu/drm/drm_sysfs.c | head -20
+
+          # bring across uapi display headers if they are missing here
+          for h in sde_drm.h sde_drm_roi.h msm_drm.h; do
+            if [ -f "/tmp/up/include/uapi/drm/$h" ] && [ ! -f "include/uapi/drm/$h" ]; then
+              cp -f "/tmp/up/include/uapi/drm/$h" "include/uapi/drm/$h"
+              echo "added include/uapi/drm/$h"
             fi
-          fi
-          grep -n "connector_kdev\|color_transform_pcc_cfg" drivers/gpu/drm/drm_sysfs.c | head -4
+          done
 
       - name: Relax warnings for ported display code
         run: |
