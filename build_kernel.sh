@@ -78,6 +78,26 @@ echo "[*] Merging ${FRAG_DEVICE}"
 scripts/kconfig/merge_config.sh -m -O "${OUT_DIR}" \
     "${OUT_DIR}/.config" "${FRAG_DEVICE}" >/dev/null
 
+# HyperOS requires the Xiaomi usermode helper; without it init fails early
+# and the device reboots at the splash screen.
+if [ "${TARGET_OS}" = "miui" ]; then
+    cat >> "${OUT_DIR}/.config" <<'MIUICFG'
+CONFIG_STATIC_USERMODEHELPER=y
+CONFIG_STATIC_USERMODEHELPER_PATH="/system/bin/micd"
+CONFIG_PERF_CRITICAL_RT_TASK=y
+CONFIG_SF_BINDER=y
+MIUICFG
+fi
+
+# Keep the previous boot's console so a failed boot leaves evidence in
+# /sys/fs/pstore instead of rebooting silently.
+cat >> "${OUT_DIR}/.config" <<'PSTORECFG'
+CONFIG_PSTORE=y
+CONFIG_PSTORE_CONSOLE=y
+CONFIG_PSTORE_PMSG=y
+CONFIG_PSTORE_RAM=y
+PSTORECFG
+
 # Identify the build
 if ! grep -q '^CONFIG_LOCALVERSION=' "${OUT_DIR}/.config"; then
     echo 'CONFIG_LOCALVERSION="-homokernel"' >> "${OUT_DIR}/.config"
