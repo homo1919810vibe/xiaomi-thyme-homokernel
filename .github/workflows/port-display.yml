@@ -57,6 +57,28 @@ jobs:
             fi
           fi
 
+      - name: Port get_unused_fd_start_flags helper
+        run: |
+          set -e
+          # UtsavBalar added this helper for sde_fence.c; it lives in fs/file.c
+          if ! grep -q "get_unused_fd_start_flags" fs/file.c; then
+            echo "=== extracting helper from upstream ==="
+            awk '/^int get_unused_fd_start_flags/,/^}/' /tmp/up/fs/file.c > /tmp/fn.c || true
+            wc -l /tmp/fn.c
+            cat /tmp/fn.c
+            if [ -s /tmp/fn.c ]; then
+              printf '\n' >> fs/file.c
+              cat /tmp/fn.c >> fs/file.c
+              echo "appended helper to fs/file.c"
+            else
+              echo "helper not found in upstream fs/file.c"
+            fi
+          fi
+          if ! grep -q "get_unused_fd_start_flags" include/linux/file.h; then
+            sed -i '/get_unused_fd_flags/i int get_unused_fd_start_flags(unsigned int flags);' include/linux/file.h || true
+            grep -n "get_unused_fd" include/linux/file.h | head -3
+          fi
+
       - name: Install dependencies
         run: |
           sudo apt-get update
