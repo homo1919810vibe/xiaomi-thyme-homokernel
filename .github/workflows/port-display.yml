@@ -42,12 +42,15 @@ jobs:
             fi
           done
 
-          # make sure the kernel actually descends into techpack/
-          if ! grep -q "techpack" drivers/Makefile 2>/dev/null; then
-            echo 'obj-y += ../techpack/' >> drivers/Makefile
-            echo "added techpack to drivers/Makefile"
-          else
-            grep -n "techpack" drivers/Makefile
+          # techpack is already built from the top-level Makefile
+          # (drivers-y := drivers/ sound/ firmware/ techpack/), so adding it
+          # under drivers/ would compile everything twice and duplicate
+          # every symbol in it.
+          echo "=== top-level Makefile techpack wiring ==="
+          grep -n "techpack" Makefile | head -3
+          if grep -q "^obj-y.*techpack" drivers/Makefile 2>/dev/null; then
+            sed -i '/^obj-y.*\.\.\/techpack/d' drivers/Makefile
+            echo "removed duplicate techpack entry from drivers/Makefile"
           fi
 
           if [ -f Kconfig ] && ! grep -q "techpack/Kconfig" Kconfig 2>/dev/null; then
