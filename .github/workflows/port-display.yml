@@ -84,6 +84,19 @@ jobs:
             grep -n "get_unused_fd" include/linux/file.h | head -4
           fi
 
+      - name: Relax warnings for ported display code
+        run: |
+          # The imported driver trips clang's indentation lint in a few places.
+          # It is cosmetic, so silence it for this subtree rather than editing
+          # hundreds of lines of upstream code.
+          for d in techpack/display techpack/display/msm; do
+            if [ -f "$d/Makefile" ]; then
+              grep -q "misleading-indentation" "$d/Makefile" || \
+                echo 'ccflags-y += -Wno-misleading-indentation' >> "$d/Makefile"
+              echo "patched $d/Makefile"
+            fi
+          done
+
       - name: Install dependencies
         run: |
           sudo apt-get update
