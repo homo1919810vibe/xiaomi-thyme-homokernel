@@ -2162,8 +2162,13 @@ static void dr_swap(struct usbpd *pd)
 
 		typec_set_data_role(pd->typec_port, TYPEC_HOST);
 
-		/* ensure host is started before allowing DP */
-		extcon_blocking_sync(pd->extcon, EXTCON_USB_HOST, 0);
+		/*
+		 * start_usb_host() above already waited for the host to come
+		 * up (extcon_blocking_sync(..., 1)); issuing the blocking
+		 * sync for 0 here as well is what closed the three-way
+		 * deadlock between usbpd_wq, k_sm_usb and the hub event
+		 * worker in the original bug report.
+		 */
 
 		usbpd_send_svdm(pd, USBPD_SID, USBPD_SVDM_DISCOVER_IDENTITY,
 				SVDM_CMD_TYPE_INITIATOR, 0, NULL, 0);
