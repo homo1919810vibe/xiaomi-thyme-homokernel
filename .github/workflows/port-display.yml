@@ -1,0 +1,90 @@
+name: Port display and build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  port:
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Checkout homokernel
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          ref: thyme/hyperos
+
+      - name: Fetch UtsavBalar tree
+        run: |
+          git clone --depth 1 https://github.com/UtsavBalar1231/kernel_xiaomi_sm8250.git /tmp/up
+          echo "=== upstream techpack layout ==="
+          ls -1 /tmp/up/techpack/ 2>/dev/null || echo "no techpack dir"
+          echo "=== how techpack is wired ==="
+          grep -rn "techpack" /tmp/up/Makefile /tmp/up/drivers/Makefile 2>/dev/null | head
+          ls -1 /tmp/up/techpack/display 2>/dev/null | head
+
+      - name: Copy display driver
+        run: |
+          set -e
+          mkdir -p techpack
+          rm -rf techpack/display
+          cp -a /tmp/up/techpack/display techpack/display
+          echo "copied $(find techpack/display -type f | wc -l) files"
+
+          # bring over the wiring files that reference techpack
+          for f in techpack/Makefile techpack/Kconfig; do
+            if [ -f "/tmp/up/$f" ]; then
+              cp -f "/tmp/up/$f" "$f"
+              echo "copied $f"
+            fi
+          done
+
+          # make sure the kernel actually descends into techpack/
+          if ! grep -q "techpack" drivers/Makefile 2>/dev/null; then
+            echo 'obj-y += ../techpack/' >> drivers/Makefile
+            echo "added techpack to drivers/Makefile"
+          else
+            grep -n "techpack" drivers/Makefile
+          fi
+
+          if [ -f Kconfig ] && ! grep -q "techpack/Kconfig" Kconfig 2>/dev/null; then
+            if [ -f techpack/Kconfig ]; then
+              sed -i '1i source "techpack/Kconfig"' Kconfig || true
+              echo "sourced techpack/Kconfig"
+            fi
+          fi
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential ccache curl flex gawk \
+            git gnupg gperf imagemagick libncurses-dev \
+            lib32readline-dev lib32z1-dev liblz4-tool \
+            libsdl1.2-dev libssl-dev libxml2 libxml2-utils lzop pngcrush \
+            rsync schedtool squashfs-tools xsltproc zip zlib1g-dev python3
+
+      - name: Setup clang
+        run: |
+          mkdir -p $HOME/zyc-clang && cd $HOME/zyc-clang
+          wget -q https://github.com/ZyCromerZ/Clang/releases/download/16.0.6-20260807-release/Clang-16.0.6-20260807.tar.gz
+          tar -zxf Clang-16.0.6-20260807.tar.gz
+          echo "$HOME/zyc-clang/bin" >> $GITHUB_PATH
+
+      - name: Build
+        run: |
+          chmod +x build_kernel.sh
+          ./build_kernel.sh thyme miui
+
+      - name: Upload Image
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: homokernel-display-${{ github.run_id }}
+          path: |
+            out_*/arch/arm64/boot/Image
+            out_*/.config
+          if-no-files-found: warn
+          compression-level: 0
