@@ -100,6 +100,14 @@ jobs:
           echo "=== headers it includes ==="
           grep -n "#include" drivers/gpu/drm/drm_sysfs.c | head -20
 
+          # copy any quoted header this file wants that we do not have yet
+          for inc in $(grep -oP '(?<=#include ")[^"]+' drivers/gpu/drm/drm_sysfs.c); do
+            if [ ! -f "drivers/gpu/drm/$inc" ] && [ -f "/tmp/up/drivers/gpu/drm/$inc" ]; then
+              cp -f "/tmp/up/drivers/gpu/drm/$inc" "drivers/gpu/drm/$inc"
+              echo "added drivers/gpu/drm/$inc"
+            fi
+          done
+
           # bring across uapi display headers if they are missing here
           for h in sde_drm.h sde_drm_roi.h msm_drm.h; do
             if [ -f "/tmp/up/include/uapi/drm/$h" ] && [ ! -f "include/uapi/drm/$h" ]; then
