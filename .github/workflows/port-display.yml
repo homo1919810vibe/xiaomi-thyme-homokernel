@@ -87,6 +87,14 @@ jobs:
             grep -n "get_unused_fd" include/linux/file.h | head -4
           fi
 
+      - name: Port symbols the display driver still needs
+        run: |
+          set -e
+          for sym in color_transform_pcc_cfg connector_kdev; do
+            echo "=== $sym defined in upstream:"
+            grep -rn --include=*.c --include=*.h "^[a-zA-Z_].*\b$sym\b" /tmp/up 2>/dev/null | grep -v "^/tmp/up/techpack/display" | head -5 || true
+          done
+
       - name: Relax warnings for ported display code
         run: |
           # The imported driver trips clang's indentation lint in a few places.
