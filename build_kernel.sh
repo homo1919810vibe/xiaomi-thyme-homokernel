@@ -78,25 +78,56 @@ echo "[*] Merging ${FRAG_DEVICE}"
 scripts/kconfig/merge_config.sh -m -O "${OUT_DIR}" \
     "${OUT_DIR}/.config" "${FRAG_DEVICE}" >/dev/null
 
+# Change a CONFIG value after the fragments are merged.  Any earlier
+# assignment of the same symbol is dropped first: conf_read() aborts on a
+# duplicate and olddefconfig would otherwise keep the first value.
+cfg_set() {
+    local line sym
+    for line in "$@"; do
+        sym="${line%%=*}"
+        sym="${sym#\# }"
+        sym="${sym%% *}"
+        sed -i -e "/^${sym}=/d" -e "/^# ${sym} is not set\$/d" "${OUT_DIR}/.config"
+        printf '%s\n' "${line}" >> "${OUT_DIR}/.config"
+    done
+}
+
 # HyperOS requires the Xiaomi usermode helper; without it init fails early
 # and the device reboots at the splash screen.
 if [ "${TARGET_OS}" = "miui" ]; then
-    cat >> "${OUT_DIR}/.config" <<'MIUICFG'
-CONFIG_STATIC_USERMODEHELPER=y
-CONFIG_STATIC_USERMODEHELPER_PATH="/system/bin/micd"
-CONFIG_PERF_CRITICAL_RT_TASK=y
-CONFIG_SF_BINDER=y
-MIUICFG
+    # The stock HyperOS kernel and every kernel that has booted on this
+    # device run with LTO_NONE and no CFI/SCS.  kona-perf_defconfig turns
+    # all three on, which is a known source of very early boot failures on
+    # a MIUI vendor tree: SCS owns x18 and any hand-written asm can trash
+    # the shadow stack, and CFI (CFI_PERMISSIVE is off) panics from
+    # cfi_check_fail() on container_of-style function pointer casts.
+    # CFI and THINLTO depend on LTO_CLANG, so olddefconfig clears them too.
+    cfg_set \
+        'CONFIG_STATIC_USERMODEHELPER=y' \
+        'CONFIG_STATIC_USERMODEHELPER_PATH="/system/bin/micd"' \
+        'CONFIG_LTO_NONE=y' \
+        '# CONFIG_LTO_CLANG is not set' \
+        '# CONFIG_SHADOW_CALL_STACK is not set'
 fi
 
+# /data on HyperOS is f2fs; keep the compression support the stock kernel
+# has so a filesystem formatted with it still mounts.
+cfg_set \
+    'CONFIG_F2FS_FS_COMPRESSION=y' \
+    'CONFIG_F2FS_FS_LZO=y' \
+    'CONFIG_F2FS_FS_LZ4=y' \
+    'CONFIG_F2FS_FS_LZ4HC=y' \
+    'CONFIG_F2FS_FS_ZSTD=y'
+
 # Keep the previous boot's console so a failed boot leaves evidence in
-# /sys/fs/pstore instead of rebooting silently.
-cat >> "${OUT_DIR}/.config" <<'PSTORECFG'
-CONFIG_PSTORE=y
-CONFIG_PSTORE_CONSOLE=y
-CONFIG_PSTORE_PMSG=y
-CONFIG_PSTORE_RAM=y
-PSTORECFG
+# /sys/fs/pstore instead of rebooting silently.  kona's fs/pstore/ram.c
+# reserves ramoops_memreserve from CONFIG_CMDLINE at a fixed address, so
+# this works without a ramoops node in the HyperOS DTB.
+cfg_set \
+    'CONFIG_PSTORE=y' \
+    'CONFIG_PSTORE_CONSOLE=y' \
+    'CONFIG_PSTORE_PMSG=y' \
+    'CONFIG_PSTORE_RAM=y'
 
 # Identify the build
 if ! grep -q '^CONFIG_LOCALVERSION=' "${OUT_DIR}/.config"; then
