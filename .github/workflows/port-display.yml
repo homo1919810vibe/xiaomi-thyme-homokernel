@@ -87,13 +87,26 @@ jobs:
             grep -n "get_unused_fd" include/linux/file.h | head -4
           fi
 
-      - name: Port symbols the display driver still needs
+      - name: Port the two remaining display symbols
         run: |
           set -e
-          for sym in color_transform_pcc_cfg connector_kdev; do
-            echo "=== $sym defined in upstream:"
-            grep -rn --include=*.c --include=*.h "^[a-zA-Z_].*\b$sym\b" /tmp/up 2>/dev/null | grep -v "^/tmp/up/techpack/display" | head -5 || true
-          done
+          # Both come from UtsavBalar's drivers/gpu/drm/drm_sysfs.c
+          if ! grep -q "connector_kdev" drivers/gpu/drm/drm_sysfs.c; then
+            grep -n "^struct device \*connector_kdev" /tmp/up/drivers/gpu/drm/drm_sysfs.c > /tmp/l1.txt || true
+            cat /tmp/l1.txt
+            [ -s /tmp/l1.txt ] && sed -n "$(cut -d: -f1 /tmp/l1.txt)p" /tmp/up/drivers/gpu/drm/drm_sysfs.c >> drivers/gpu/drm/drm_sysfs.c
+            echo "ported connector_kdev"
+          fi
+          if ! grep -q "color_transform_pcc_cfg" drivers/gpu/drm/drm_sysfs.c; then
+            awk '/^struct drm_msm_pcc color_transform_pcc_cfg = \{/,/^\};/' /tmp/up/drivers/gpu/drm/drm_sysfs.c > /tmp/pcc.txt || true
+            wc -l /tmp/pcc.txt
+            if [ -s /tmp/pcc.txt ]; then
+              printf '\n' >> drivers/gpu/drm/drm_sysfs.c
+              cat /tmp/pcc.txt >> drivers/gpu/drm/drm_sysfs.c
+              echo "ported color_transform_pcc_cfg"
+            fi
+          fi
+          grep -n "connector_kdev\|color_transform_pcc_cfg" drivers/gpu/drm/drm_sysfs.c | head -4
 
       - name: Relax warnings for ported display code
         run: |
