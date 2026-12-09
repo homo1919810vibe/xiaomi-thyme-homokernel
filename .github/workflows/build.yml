@@ -1,0 +1,79 @@
+name: Build homokernel
+
+on:
+  workflow_dispatch:
+    inputs:
+      device:
+        description: 'Device codename'
+        required: true
+        default: 'thyme'
+        type: choice
+        options:
+          - thyme
+          - umi
+          - cmi
+          - cas
+          - apollo
+          - alioth
+          - lmi
+      target_os:
+        description: 'Target OS'
+        required: true
+        default: 'miui'
+        type: choice
+        options:
+          - miui
+          - aosp
+
+jobs:
+  build:
+    name: Build ${{ github.event.inputs.device }} | OS:${{ github.event.inputs.target_os }}
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential ccache curl flex gawk \
+            git gnupg gperf imagemagick libncurses-dev \
+            lib32readline-dev lib32z1-dev liblz4-tool \
+            libsdl1.2-dev libssl-dev libxml2 libxml2-utils lzop pngcrush \
+            rsync schedtool squashfs-tools xsltproc zip zlib1g-dev python3
+
+      - name: Cache ccache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ccache
+          key: ${{ runner.os }}-homo-ccache-${{ github.event.inputs.device }}-${{ github.run_id }}
+          restore-keys: |
+            ${{ runner.os }}-homo-ccache-${{ github.event.inputs.device }}-
+            ${{ runner.os }}-homo-ccache-
+
+      - name: Setup clang
+        run: |
+          mkdir -p $HOME/zyc-clang
+          cd $HOME/zyc-clang
+          wget -q https://github.com/ZyCromerZ/Clang/releases/download/16.0.6-20260807-release/Clang-16.0.6-20260807.tar.gz
+          tar -zxf Clang-16.0.6-20260807.tar.gz
+          echo "$HOME/zyc-clang/bin" >> $GITHUB_PATH
+
+      - name: Build
+        run: |
+          chmod +x build_kernel.sh
+          ./build_kernel.sh "${{ github.event.inputs.device }}" "${{ github.event.inputs.target_os }}"
+
+      - name: Upload kernel image
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: homokernel-${{ github.event.inputs.device }}-${{ github.event.inputs.target_os }}-${{ github.run_id }}
+          path: |
+            out_*/arch/arm64/boot/Image
+            out_*/arch/arm64/boot/dtb
+          if-no-files-found: warn
+          compression-level: 0
