@@ -30,9 +30,6 @@
 #include <linux/ptrace.h>
 #include <linux/signal.h>
 #include <linux/signalfd.h>
-#ifdef CONFIG_MIHW
-#include <trace/hooks/signal.h>
-#endif
 #include <linux/ratelimit.h>
 #include <linux/tracehook.h>
 #include <linux/capability.h>
@@ -1274,7 +1271,24 @@ int do_send_sig_info(int sig, struct siginfo *info, struct task_struct *p,
 	int ret = -ESRCH;
 
 #ifdef CONFIG_MIHW
-	trace_android_vh_do_send_sig_info(sig, current, p);
+	{
+		extern struct tracepoint __tracepoint_android_vh_do_send_sig_info;
+		struct tracepoint *tp = &__tracepoint_android_vh_do_send_sig_info;
+
+		if (static_key_false(&tp->key)) {
+			struct tracepoint_func *it_func_ptr, *it_func;
+
+			it_func_ptr = rcu_dereference_raw(tp->funcs);
+			if (it_func_ptr) {
+				do {
+					it_func = it_func_ptr->func;
+					((void (*)(void *, int, struct task_struct *,
+						   struct task_struct *))it_func)
+						(it_func_ptr->data, sig, current, p);
+				} while ((++it_func_ptr)->func);
+			}
+		}
+	}
 #endif
 	if (lock_task_sighand(p, &flags)) {
 		ret = send_signal(sig, info, p, type);
