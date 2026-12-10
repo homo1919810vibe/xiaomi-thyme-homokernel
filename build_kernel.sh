@@ -123,6 +123,11 @@ cfg_set \
 # /sys/fs/pstore instead of rebooting silently.  kona's fs/pstore/ram.c
 # reserves ramoops_memreserve from CONFIG_CMDLINE at a fixed address, so
 # this works without a ramoops node in the HyperOS DTB.
+# Optional kernel-space LED heartbeat, wired in by CI for boot debugging.
+if grep -q '^config DSH_BOOTLED$' drivers/dsh_bootled/Kconfig 2>/dev/null; then
+    cfg_set 'CONFIG_DSH_BOOTLED=y'
+fi
+
 cfg_set \
     'CONFIG_PSTORE=y' \
     'CONFIG_PSTORE_CONSOLE=y' \

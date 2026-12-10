@@ -16,6 +16,11 @@ on:
           - apollo
           - alioth
           - lmi
+      bootled:
+        description: 'Blink an LED from a kernel thread (boot debugging)'
+        required: false
+        type: boolean
+        default: false
       target_os:
         description: 'Target OS'
         required: true
@@ -62,6 +67,32 @@ jobs:
           tar -zxf Clang-16.0.6-20260807.tar.gz
           echo "$HOME/zyc-clang/bin" >> $GITHUB_PATH
 
+      - name: Install dsh_bootled
+        if: ${{ github.event.inputs.bootled == 'true' }}
+        run: |
+          set -e
+          mkdir -p drivers/dsh_bootled
+          cp .github/dsh_bootled.c drivers/dsh_bootled/dsh_bootled.c
+          # Kconfig must start at column 0; printf keeps it independent of
+          # the run: block indentation
+          {
+            printf 'config DSH_BOOTLED\n'
+            printf '\tbool "Kernel-space LED heartbeat for boot debugging"\n'
+            printf '\tdepends on LEDS_TRIGGERS\n'
+            printf '\thelp\n'
+            printf '\t  Blink an LED from a kernel thread so that a hang or\n'
+            printf '\t  panic during an otherwise silent boot can be seen.\n'
+          } > drivers/dsh_bootled/Kconfig
+          printf 'obj-$(CONFIG_DSH_BOOTLED) += dsh_bootled.o\n' \
+            > drivers/dsh_bootled/Makefile
+          grep -q 'dsh_bootled' drivers/Makefile || \
+            printf '\nobj-$(CONFIG_DSH_BOOTLED) += dsh_bootled/\n' \
+              >> drivers/Makefile
+          grep -q 'drivers/dsh_bootled/Kconfig' drivers/Kconfig || \
+            sed -i '/^endmenu/i source "drivers/dsh_bootled/Kconfig"' drivers/Kconfig
+          grep -n 'dsh_bootled' drivers/Makefile drivers/Kconfig
+          cat drivers/dsh_bootled/Kconfig
+
       - name: Build
         run: |
           chmod +x build_kernel.sh
@@ -75,5 +106,6 @@ jobs:
           path: |
             out_*/arch/arm64/boot/Image
             out_*/arch/arm64/boot/dtb
+            out_*/.config
           if-no-files-found: warn
           compression-level: 0
