@@ -3,6 +3,7 @@
 #define TRACE_SYSTEM hooks_signal
 #undef TRACE_INCLUDE_PATH
 #define TRACE_INCLUDE_PATH trace/hooks
+#undef TRACE_INCLUDE_FILE
 #define TRACE_INCLUDE_FILE signal
 #if !defined(_TRACE_HOOK_SIGNAL_H) || defined(TRACE_HEADER_MULTI_READ)
 #define _TRACE_HOOK_SIGNAL_H
