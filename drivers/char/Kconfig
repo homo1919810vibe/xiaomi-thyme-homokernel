@@ -709,3 +709,11 @@ config VSERVICES_VTTY_COUNT
 	help
 	  The maximum number of Virtual Services serial devices to support.
 	  This limit applies to both the client and server.
+
+config XLOGCHAR
+	tristate "xlogchar driver"
+	help
+	  Implements a high performance log driver
+	  Xiaomi's /dev/xlog character device, written by HyperOS userspace
+	  during early boot.  Without it the vendor init cannot audit
+	  boot failures.

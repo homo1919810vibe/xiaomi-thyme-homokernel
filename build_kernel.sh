@@ -108,6 +108,24 @@ if [ "${TARGET_OS}" = "miui" ]; then
         'CONFIG_LTO_NONE=y' \
         '# CONFIG_LTO_CLANG is not set' \
         '# CONFIG_SHADOW_CALL_STACK is not set'
+
+    # The stock HyperOS kernel ships MIHW, MILLET and XLOGCHAR, and the
+    # vendor userspace talks to all three during boot: millet owns the
+    # /proc/millet nodes, xlogchar owns /dev/xlog that init writes its
+    # boot log into.  Without them the system image cannot finish
+    # bringing up its services and the device reboots at the splash.
+    # MILLET_BINDER_GKI stays off: it reaches into binder internals that
+    # this tree keeps private to drivers/android/binder.c.
+    cfg_set \
+        'CONFIG_MIHW=y' \
+        'CONFIG_MILLET_CORE=y' \
+        'CONFIG_MILLET_CGROUP=y' \
+        'CONFIG_MILLET_SIG=y' \
+        'CONFIG_MILLET_PKG=y' \
+        'CONFIG_MILLET_HS=y' \
+        'CONFIG_MILLET_BINDER=y' \
+        '# CONFIG_MILLET_BINDER_GKI is not set' \
+        'CONFIG_XLOGCHAR=y'
 fi
 
 # /data on HyperOS is f2fs; keep the compression support the stock kernel

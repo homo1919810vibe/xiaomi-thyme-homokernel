@@ -82,6 +82,9 @@
 #include "binder_alloc.h"
 #include "binder_internal.h"
 #include "binder_trace.h"
+#ifdef CONFIG_MIHW
+#include <trace/hooks/binder.h>
+#endif
 #include "dbitmap.h"
 
 static HLIST_HEAD(binder_deferred_list);
@@ -3174,6 +3177,9 @@ static void binder_transaction(struct binder_proc *proc,
 		target_proc = target_thread->proc;
 		target_proc->tmp_ref++;
 		binder_inner_proc_unlock(target_thread->proc);
+#ifdef CONFIG_MIHW
+		trace_android_vh_binder_reply(target_proc, proc, thread, tr);
+#endif
 	} else {
 		if (tr->target.handle) {
 			struct binder_ref *ref;
@@ -3226,6 +3232,9 @@ static void binder_transaction(struct binder_proc *proc,
 			goto err_dead_binder;
 		}
 		e->to_node = target_node->debug_id;
+#ifdef CONFIG_MIHW
+		trace_android_vh_binder_trans(target_proc, proc, thread, tr);
+#endif
 		if (security_binder_transaction(proc->cred,
 						target_proc->cred) < 0) {
 			return_error = BR_FAILED_REPLY;
@@ -4319,6 +4328,9 @@ static int binder_wait_for_work(struct binder_thread *thread,
 		if (do_proc_work)
 			list_add(&thread->waiting_thread_node,
 				 &proc->waiting_threads);
+#ifdef CONFIG_MIHW
+		trace_android_vh_binder_wait_for_work(do_proc_work, thread, proc);
+#endif
 		binder_inner_proc_unlock(proc);
 		schedule();
 		binder_inner_proc_lock(proc);
@@ -5594,6 +5606,9 @@ static int binder_open(struct inode *nodp, struct file *filp)
 	mutex_lock(&binder_procs_lock);
 	hlist_add_head(&proc->proc_node, &binder_procs);
 	mutex_unlock(&binder_procs_lock);
+#ifdef CONFIG_MIHW
+	trace_android_vh_binder_preset(&binder_procs, &binder_procs_lock);
+#endif
 
 	if (binder_debugfs_dir_entry_proc) {
 		char strbuf[11];
