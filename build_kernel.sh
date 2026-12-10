@@ -118,6 +118,7 @@ if [ "${TARGET_OS}" = "miui" ]; then
     # this tree keeps private to drivers/android/binder.c.
     cfg_set \
         'CONFIG_MIHW=y' \
+        'CONFIG_ANDROID_VENDOR_HOOKS=y' \
         'CONFIG_MILLET_CORE=y' \
         'CONFIG_MILLET_CGROUP=y' \
         'CONFIG_MILLET_SIG=y' \
