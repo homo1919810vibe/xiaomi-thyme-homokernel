@@ -123,7 +123,7 @@ if [ "${TARGET_OS}" = "miui" ]; then
         'CONFIG_MILLET_SIG=y' \
         'CONFIG_MILLET_PKG=y' \
         'CONFIG_MILLET_HS=y' \
-        'CONFIG_MILLET_BINDER=y' \
+        '# CONFIG_MILLET_BINDER is not set' \
         '# CONFIG_MILLET_BINDER_GKI is not set' \
         'CONFIG_XLOGCHAR=y'
 fi

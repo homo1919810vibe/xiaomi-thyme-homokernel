@@ -29,9 +29,6 @@
 #include <linux/syscalls.h>
 #include <linux/ptrace.h>
 #include <linux/signal.h>
-#ifdef CONFIG_MIHW
-#include <trace/hooks/signal.h>
-#endif
 #include <linux/signalfd.h>
 #include <linux/ratelimit.h>
 #include <linux/tracehook.h>
@@ -52,6 +49,9 @@
 
 #define CREATE_TRACE_POINTS
 #include <trace/events/signal.h>
+#ifdef CONFIG_MIHW
+#include <trace/hooks/signal.h>
+#endif
 
 #include <asm/param.h>
 #include <linux/uaccess.h>

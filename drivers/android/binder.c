@@ -82,9 +82,6 @@
 #include "binder_alloc.h"
 #include "binder_internal.h"
 #include "binder_trace.h"
-#ifdef CONFIG_MIHW
-#include <trace/hooks/binder.h>
-#endif
 #include "dbitmap.h"
 
 static HLIST_HEAD(binder_deferred_list);
@@ -6578,5 +6575,8 @@ device_initcall(binder_init);
 
 #define CREATE_TRACE_POINTS
 #include "binder_trace.h"
+#ifdef CONFIG_MIHW
+#include <trace/hooks/binder.h>
+#endif
 
 MODULE_LICENSE("GPL v2");
