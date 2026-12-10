@@ -3,6 +3,7 @@
 #define TRACE_SYSTEM binder
 #undef TRACE_INCLUDE_PATH
 #define TRACE_INCLUDE_PATH trace/hooks
+#define TRACE_INCLUDE_FILE binder
 #if !defined(_TRACE_HOOK_BINDER_H) || defined(TRACE_HEADER_MULTI_READ)
 #define _TRACE_HOOK_BINDER_H
 #include <trace/hooks/vendor_hooks.h>
