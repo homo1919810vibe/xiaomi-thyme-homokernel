@@ -82,6 +82,9 @@
 #include "binder_alloc.h"
 #include "binder_internal.h"
 #include "binder_trace.h"
+#ifdef CONFIG_MIHW
+#include <trace/hooks/binder.h>
+#endif
 
 #include "dbitmap.h"
 
@@ -3176,17 +3179,7 @@ static void binder_transaction(struct binder_proc *proc,
 		target_proc->tmp_ref++;
 		binder_inner_proc_unlock(target_thread->proc);
 #ifdef CONFIG_MIHW
-			{
-				extern struct tracepoint __tracepoint_android_vh_binder_reply;
-				extern int __traceiter_android_vh_binder_reply(
-					void *__data, struct binder_proc *target_proc,
-					struct binder_proc *proc, struct binder_thread *thread,
-					struct binder_transaction_data *tr);
-
-				if (static_key_false(&__tracepoint_android_vh_binder_reply.key))
-					__traceiter_android_vh_binder_reply(NULL, target_proc,
-									    proc, thread, tr);
-			}
+		trace_android_vh_binder_reply(target_proc, proc, thread, tr);
 #endif
 	} else {
 		if (tr->target.handle) {
@@ -3241,17 +3234,7 @@ static void binder_transaction(struct binder_proc *proc,
 		}
 		e->to_node = target_node->debug_id;
 #ifdef CONFIG_MIHW
-			{
-				extern struct tracepoint __tracepoint_android_vh_binder_trans;
-				extern int __traceiter_android_vh_binder_trans(
-					void *__data, struct binder_proc *target_proc,
-					struct binder_proc *proc, struct binder_thread *thread,
-					struct binder_transaction_data *tr);
-
-				if (static_key_false(&__tracepoint_android_vh_binder_trans.key))
-					__traceiter_android_vh_binder_trans(NULL, target_proc,
-									    proc, thread, tr);
-			}
+		trace_android_vh_binder_trans(target_proc, proc, thread, tr);
 #endif
 		if (security_binder_transaction(proc->cred,
 						target_proc->cred) < 0) {
@@ -4347,16 +4330,7 @@ static int binder_wait_for_work(struct binder_thread *thread,
 			list_add(&thread->waiting_thread_node,
 				 &proc->waiting_threads);
 #ifdef CONFIG_MIHW
-			{
-				extern struct tracepoint __tracepoint_android_vh_binder_wait_for_work;
-				extern int __traceiter_android_vh_binder_wait_for_work(
-					void *__data, bool do_proc_work,
-					struct binder_thread *tsk, struct binder_proc *proc);
-
-				if (static_key_false(&__tracepoint_android_vh_binder_wait_for_work.key))
-					__traceiter_android_vh_binder_wait_for_work(NULL,
-										    do_proc_work, thread, proc);
-			}
+		trace_android_vh_binder_wait_for_work(do_proc_work, thread, proc);
 #endif
 		binder_inner_proc_unlock(proc);
 		schedule();
@@ -5634,15 +5608,7 @@ static int binder_open(struct inode *nodp, struct file *filp)
 	hlist_add_head(&proc->proc_node, &binder_procs);
 	mutex_unlock(&binder_procs_lock);
 #ifdef CONFIG_MIHW
-	{
-		extern struct tracepoint __tracepoint_android_vh_binder_preset;
-		extern int __traceiter_android_vh_binder_preset(
-			void *__data, struct hlist_head *hhead, struct mutex *lock);
-
-		if (static_key_false(&__tracepoint_android_vh_binder_preset.key))
-			__traceiter_android_vh_binder_preset(NULL, &binder_procs,
-							     &binder_procs_lock);
-	}
+	trace_android_vh_binder_preset(&binder_procs, &binder_procs_lock);
 #endif
 
 	if (binder_debugfs_dir_entry_proc) {
