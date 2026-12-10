@@ -153,6 +153,14 @@ cfg_set \
     'CONFIG_PSTORE_PMSG=y' \
     'CONFIG_PSTORE_RAM=y'
 
+# kona-perf_defconfig leaves the QCA6390 behind: kona only carries
+# CNSS_QCA6390 in its iot variants.  Without it cnss2 has no driver to
+# bind, so both WiFi and Bluetooth stay dead while the rest of the system
+# comes up.  thyme ships that part, so turn it on for both targets.
+cfg_set \
+    'CONFIG_CNSS_QCA6390=y' \
+    'CONFIG_ZRAM_WRITEBACK=y'
+
 # Identify the build
 if ! grep -q '^CONFIG_LOCALVERSION=' "${OUT_DIR}/.config"; then
     echo 'CONFIG_LOCALVERSION="-homokernel"' >> "${OUT_DIR}/.config"
