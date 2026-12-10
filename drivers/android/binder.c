@@ -82,8 +82,23 @@
 #include "binder_alloc.h"
 #include "binder_internal.h"
 #include "binder_trace.h"
+
 #ifdef CONFIG_MIHW
-#include <trace/hooks/binder.h>
+/*
+ * The hook tracepoints are defined in kernel/vendor_hooks.c.  Declaring
+ * them here as extern keeps this translation unit from emitting them a
+ * second time, which happens when the hook header is pulled in after
+ * CREATE_TRACE_POINTS has turned TRACE_HEADER_MULTI_READ on.
+ */
+#define VH_CALL(_name, _args...)					\
+	do {								\
+		extern struct tracepoint __tracepoint_##_name;		\
+		extern int __traceiter_##_name(void *__data, _args);	\
+		if (static_key_false(&__tracepoint_##_name.key))	\
+			__traceiter_##_name(NULL, ##_args);		\
+	} while (0)
+#else
+#define VH_CALL(_name, _args...)	do { } while (0)
 #endif
 #include "dbitmap.h"
 
@@ -3177,9 +3192,11 @@ static void binder_transaction(struct binder_proc *proc,
 		target_proc = target_thread->proc;
 		target_proc->tmp_ref++;
 		binder_inner_proc_unlock(target_thread->proc);
-#ifdef CONFIG_MIHW
-		trace_android_vh_binder_reply(target_proc, proc, thread, tr);
-#endif
+		VH_CALL(android_vh_binder_reply,
+			struct binder_proc *target_proc, struct binder_proc *proc,
+			struct binder_thread *thread,
+			struct binder_transaction_data *tr,
+			target_proc, proc, thread, tr);
 	} else {
 		if (tr->target.handle) {
 			struct binder_ref *ref;
@@ -3232,9 +3249,11 @@ static void binder_transaction(struct binder_proc *proc,
 			goto err_dead_binder;
 		}
 		e->to_node = target_node->debug_id;
-#ifdef CONFIG_MIHW
-		trace_android_vh_binder_trans(target_proc, proc, thread, tr);
-#endif
+		VH_CALL(android_vh_binder_trans,
+			struct binder_proc *target_proc, struct binder_proc *proc,
+			struct binder_thread *thread,
+			struct binder_transaction_data *tr,
+			target_proc, proc, thread, tr);
 		if (security_binder_transaction(proc->cred,
 						target_proc->cred) < 0) {
 			return_error = BR_FAILED_REPLY;
@@ -4328,9 +4347,10 @@ static int binder_wait_for_work(struct binder_thread *thread,
 		if (do_proc_work)
 			list_add(&thread->waiting_thread_node,
 				 &proc->waiting_threads);
-#ifdef CONFIG_MIHW
-		trace_android_vh_binder_wait_for_work(do_proc_work, thread, proc);
-#endif
+		VH_CALL(android_vh_binder_wait_for_work,
+			bool do_proc_work, struct binder_thread *tsk,
+			struct binder_proc *proc,
+			do_proc_work, thread, proc);
 		binder_inner_proc_unlock(proc);
 		schedule();
 		binder_inner_proc_lock(proc);
@@ -5606,9 +5626,9 @@ static int binder_open(struct inode *nodp, struct file *filp)
 	mutex_lock(&binder_procs_lock);
 	hlist_add_head(&proc->proc_node, &binder_procs);
 	mutex_unlock(&binder_procs_lock);
-#ifdef CONFIG_MIHW
-	trace_android_vh_binder_preset(&binder_procs, &binder_procs_lock);
-#endif
+	VH_CALL(android_vh_binder_preset,
+		struct hlist_head *hhead, struct mutex *lock,
+		&binder_procs, &binder_procs_lock);
 
 	if (binder_debugfs_dir_entry_proc) {
 		char strbuf[11];

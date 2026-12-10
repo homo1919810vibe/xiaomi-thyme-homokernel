@@ -32,9 +32,6 @@
 #include <linux/uaccess.h>
 #include <linux/highmem.h>
 #include "binder_alloc.h"
-#ifdef CONFIG_MIHW
-#include <trace/hooks/binder.h>
-#endif
 #include "binder_trace.h"
 
 struct list_lru binder_alloc_lru;
@@ -438,8 +435,16 @@ static struct binder_buffer *binder_alloc_new_buf_locked(
 	size = max(size, sizeof(void *));
 
 #ifdef CONFIG_MIHW
-	trace_android_vh_binder_alloc_new_buf_locked(size, alloc,
-						      is_async);
+	do {
+		extern struct tracepoint __tracepoint_android_vh_binder_alloc_new_buf_locked;
+		extern int __traceiter_android_vh_binder_alloc_new_buf_locked(
+			void *__data, size_t size, struct binder_alloc *alloc,
+			int is_async);
+
+		if (static_key_false(&__tracepoint_android_vh_binder_alloc_new_buf_locked.key))
+			__traceiter_android_vh_binder_alloc_new_buf_locked(NULL, size,
+									    alloc, is_async);
+	} while (0);
 #endif
 
 	if (is_async && alloc->free_async_space < size) {
