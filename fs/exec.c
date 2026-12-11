@@ -1728,6 +1728,15 @@ static int exec_binprm(struct linux_binprm *bprm)
 /*
  * sys_execve() executes a new program.
  */
+#ifdef CONFIG_KSU_MANUAL_HOOK
+__attribute__((hot))
+extern int ksu_handle_execveat(int *fd, struct filename **filename_ptr,
+				void *argv, void *envp, int *flags);
+__attribute__((hot))
+extern int ksu_handle_post_execveat(int *fd, struct filename **filename_ptr,
+				void *argv, void *envp, int *flags, int *retval);
+#endif
+
 static int __do_execve_file(int fd, struct filename *filename,
 			    struct user_arg_ptr argv,
 			    struct user_arg_ptr envp,
@@ -1890,6 +1899,9 @@ out_files:
 	if (displaced)
 		reset_files_struct(displaced);
 out_ret:
+#ifdef CONFIG_KSU_MANUAL_HOOK
+	ksu_handle_post_execveat(&fd, &filename, &argv, &envp, &flags, &retval);
+#endif
 	if (filename)
 		putname(filename);
 	return retval;
@@ -1900,6 +1912,9 @@ static int do_execveat_common(int fd, struct filename *filename,
 			      struct user_arg_ptr envp,
 			      int flags)
 {
+#ifdef CONFIG_KSU_MANUAL_HOOK
+	ksu_handle_execveat(&fd, &filename, &argv, &envp, &flags);
+#endif
 	return __do_execve_file(fd, filename, argv, envp, flags, NULL);
 }
 
@@ -1998,31 +2013,7 @@ SYSCALL_DEFINE3(execve,
 		const char __user *const __user *, argv,
 		const char __user *const __user *, envp)
 {
-#ifdef CONFIG_KSU_MANUAL_HOOK
-	{
-		extern int ksu_handle_execveat(int *fd, struct filename **filename_ptr,
-					      void *argv, void *envp, int *flags);
-		struct filename *fname;
-
-		fname = getname(filename);
-		/*
-		 * init reaches the kernel through execve, not execveat, so
-		 * the hook has to exist on both.  BakaSU treats (int *)AT_FDCWD
-		 * as the "no openat-style fd" sentinel and skips the fd check;
-		 * flags is still dereferenced further down, hence the local.
-		 */
-		{
-			int ksu_flags = 0;
-
-			ksu_handle_execveat((int *)AT_FDCWD, &fname, (void *)argv,
-					    (void *)envp, &ksu_flags);
-		}
-
-		return do_execve(fname, argv, envp);
-	}
-#else
 	return do_execve(getname(filename), argv, envp);
-#endif
 }
 
 SYSCALL_DEFINE5(execveat,
@@ -2032,20 +2023,10 @@ SYSCALL_DEFINE5(execveat,
 		int, flags)
 {
 	int lookup_flags = (flags & AT_EMPTY_PATH) ? LOOKUP_EMPTY : 0;
-	struct filename *fname;
 
-	fname = getname_flags(filename, lookup_flags, NULL);
-
-#ifdef CONFIG_KSU_MANUAL_HOOK
-	{
-		extern int ksu_handle_execveat(int *fd, struct filename **filename_ptr,
-					      void *argv, void *envp, int *flags);
-
-		ksu_handle_execveat(&fd, &fname, (void *)argv, (void *)envp, &flags);
-	}
-#endif
-
-	return do_execveat(fd, fname, argv, envp, flags);
+	return do_execveat(fd,
+			   getname_flags(filename, lookup_flags, NULL),
+			   argv, envp, flags);
 }
 
 #ifdef CONFIG_COMPAT
