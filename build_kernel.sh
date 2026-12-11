@@ -39,24 +39,11 @@ echo "==========================================="
 echo " Building ${DEVICE_NAME} for ${TARGET_OS}"
 echo "==========================================="
 
-# UtsavBalar's thyme_defconfig carries the whole device in one file,
-# including the QCA6390 WLAN part that kona-perf_defconfig only ships for
-# its iot variants.  Prefer it when present; fall back to the fragment
-# merge otherwise.
-SINGLE_DEFCONFIG="arch/${ARCH}/configs/${DEVICE_NAME}_defconfig"
-if [ -f "${SINGLE_DEFCONFIG}" ]; then
-    USE_SINGLE=1
-    BASE_DEFCONFIG="${SINGLE_DEFCONFIG}"
-    FRAG_COMMON=""
-    FRAG_DEVICE=""
-else
-    USE_SINGLE=0
-    BASE_DEFCONFIG="arch/${ARCH}/configs/vendor/kona-perf_defconfig"
-    FRAG_COMMON="arch/${ARCH}/configs/vendor/xiaomi/sm8250-common.config"
-    FRAG_DEVICE="arch/${ARCH}/configs/vendor/xiaomi/${DEVICE_NAME}.config"
-fi
+BASE_DEFCONFIG="arch/${ARCH}/configs/vendor/kona-perf_defconfig"
+FRAG_COMMON="arch/${ARCH}/configs/vendor/xiaomi/sm8250-common.config"
+FRAG_DEVICE="arch/${ARCH}/configs/vendor/xiaomi/${DEVICE_NAME}.config"
 
-for f in ${BASE_DEFCONFIG} ${FRAG_COMMON} ${FRAG_DEVICE}; do
+for f in "${BASE_DEFCONFIG}" "${FRAG_COMMON}" "${FRAG_DEVICE}"; do
     if [ ! -f "$f" ]; then
         echo "[!] missing $f"
         exit 1
@@ -80,21 +67,16 @@ echo "[*] Preparing ${OUT_DIR}..."
 rm -rf "${OUT_DIR}"
 mkdir -p "${OUT_DIR}"
 
-if [ "${USE_SINGLE}" = "1" ]; then
-    echo "[*] Single defconfig: ${BASE_DEFCONFIG}"
-    cp "${BASE_DEFCONFIG}" "${OUT_DIR}/.config"
-else
-    echo "[*] Base defconfig: ${BASE_DEFCONFIG}"
-    make "${MAKE_OPTS[@]}" vendor/kona-perf_defconfig
+echo "[*] Base defconfig: ${BASE_DEFCONFIG}"
+make "${MAKE_OPTS[@]}" vendor/kona-perf_defconfig
 
-    echo "[*] Merging ${FRAG_COMMON}"
-    scripts/kconfig/merge_config.sh -m -O "${OUT_DIR}" \
-        "${OUT_DIR}/.config" "${FRAG_COMMON}" >/dev/null
+echo "[*] Merging ${FRAG_COMMON}"
+scripts/kconfig/merge_config.sh -m -O "${OUT_DIR}" \
+    "${OUT_DIR}/.config" "${FRAG_COMMON}" >/dev/null
 
-    echo "[*] Merging ${FRAG_DEVICE}"
-    scripts/kconfig/merge_config.sh -m -O "${OUT_DIR}" \
-        "${OUT_DIR}/.config" "${FRAG_DEVICE}" >/dev/null
-fi
+echo "[*] Merging ${FRAG_DEVICE}"
+scripts/kconfig/merge_config.sh -m -O "${OUT_DIR}" \
+    "${OUT_DIR}/.config" "${FRAG_DEVICE}" >/dev/null
 
 # Change a CONFIG value after the fragments are merged.  Any earlier
 # assignment of the same symbol is dropped first: conf_read() aborts on a
