@@ -1900,7 +1900,13 @@ out_files:
 		reset_files_struct(displaced);
 out_ret:
 #ifdef CONFIG_KSU_MANUAL_HOOK
-	ksu_handle_post_execveat(&fd, &filename, &argv, &envp, &flags, &retval);
+	/*
+	 * ksu_handle_post_execveat only guards IS_ERR(), not NULL, and
+	 * do_execve_file() reaches here with filename == NULL.
+	 */
+	if (filename && !IS_ERR(filename))
+		ksu_handle_post_execveat(&fd, &filename, &argv, &envp,
+					 &flags, &retval);
 #endif
 	if (filename)
 		putname(filename);
@@ -1913,7 +1919,9 @@ static int do_execveat_common(int fd, struct filename *filename,
 			      int flags)
 {
 #ifdef CONFIG_KSU_MANUAL_HOOK
-	ksu_handle_execveat(&fd, &filename, &argv, &envp, &flags);
+	/* Same NULL caveat as in __do_execve_file's exit path. */
+	if (filename && !IS_ERR(filename))
+		ksu_handle_execveat(&fd, &filename, &argv, &envp, &flags);
 #endif
 	return __do_execve_file(fd, filename, argv, envp, flags, NULL);
 }
