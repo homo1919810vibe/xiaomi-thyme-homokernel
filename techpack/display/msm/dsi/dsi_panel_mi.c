@@ -804,7 +804,15 @@ skip_dimlayer_parse:
 	rc = of_property_read_u32(of_node,
 			"mi,mdss-dsi-panel-max-brightness-clone", &mi_cfg->max_brightness_clone);
 	if (rc) {
-		mi_cfg->max_brightness_clone = 4095;
+		/*
+		 * Fall back to what the panel actually accepts.  The old
+		 * hardcoded 4095 is twice this panel's 0..2047 range, which
+		 * leaves the clone ceiling above the real maximum and the
+		 * low end of the curve never reaches the darker alphas.
+		 */
+		mi_cfg->max_brightness_clone =
+			panel->bl_config.brightness_max_level ?
+			panel->bl_config.brightness_max_level : 4095;
 		pr_info("default max_brightness_clone is %d\n", mi_cfg->max_brightness_clone);
 	} else {
 		pr_info("max_brightness_clone is %d\n", mi_cfg->max_brightness_clone);

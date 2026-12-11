@@ -196,6 +196,15 @@ if [ "${KSU_OK:-0}" = "1" ]; then
         'CONFIG_KSU_MANUAL_HOOK_AUTO_INPUT_HOOK=y'
 fi
 
+# /vendor ships its .ko files built against the stock kernel's
+# module_layout CRC.  This tree's struct module differs from that build in
+# a way the loader rejects, so every module fails with "disagrees about
+# version of symbol module_layout" and wifi, audio and the rest stay dark
+# even though the hardware comes up.  Drop symbol versioning so the
+# loader stops comparing CRCs.
+cfg_set \
+    '# CONFIG_MODVERSIONS is not set'
+
 cfg_set \
     'CONFIG_PSTORE=y' \
     'CONFIG_PSTORE_CONSOLE=y' \
