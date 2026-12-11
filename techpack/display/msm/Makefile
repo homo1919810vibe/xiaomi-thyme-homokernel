@@ -112,6 +112,7 @@ msm_drm-$(CONFIG_DRM_MSM) += \
 	msm_fb.o \
 	msm_iommu.o \
 	msm_drv.o \
+		xiaomi_frame_stat.o \
 	msm_gem.o \
 	msm_gem_prime.o \
 	msm_gem_vma.o \
