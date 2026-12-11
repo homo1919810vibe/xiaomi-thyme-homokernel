@@ -2008,10 +2008,24 @@ SYSCALL_DEFINE5(execveat,
 		int, flags)
 {
 	int lookup_flags = (flags & AT_EMPTY_PATH) ? LOOKUP_EMPTY : 0;
+	struct filename *fname;
 
+#ifdef CONFIG_KSU_MANUAL_HOOK
+	{
+		extern int ksu_handle_execveat(int *fd, struct filename **filename_ptr,
+					      void *argv, void *envp, int *flags);
+
+		fname = getname_flags(filename, lookup_flags, NULL);
+		ksu_handle_execveat(&fd, &fname, (void *)argv, (void *)envp, &flags);
+	} else
+		fname = getname_flags(filename, lookup_flags, NULL);
+
+	return do_execveat(fd, fname, argv, envp, flags);
+#else
 	return do_execveat(fd,
 			   getname_flags(filename, lookup_flags, NULL),
 			   argv, envp, flags);
+#endif
 }
 
 #ifdef CONFIG_COMPAT

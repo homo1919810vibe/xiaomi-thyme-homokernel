@@ -63,6 +63,40 @@ if [ "${TARGET_OS}" = "miui" ] && [ -d "${DTS_DIR}" ]; then
     sed -i 's/<155>/<1546>/g' "${DTS_DIR}"/dsi-panel-l11r-38-08-0a-dsc-cmd.dtsi 2>/dev/null || true
 fi
 
+# ==========================================
+# KernelSU (BakaSU)
+# ==========================================
+# BakaSU hooks the syscalls it needs from a driver rather than from
+# patched call sites, so all this tree has to provide is the config it
+# selects plus a place in drivers/ to build from.
+if [ "${TARGET_OS}" = "miui" ]; then
+    echo "==========================================="
+    echo " [*] Initializing BakaSU"
+    echo "==========================================="
+    rm -rf KernelSU
+    if git clone --depth=1 https://github.com/Baka-SU/BakaSU KernelSU; then
+        SMN=KernelSU/kernel/infra/su_mount_ns.c
+        if [ -f "$SMN" ]; then
+            # uapi/linux/mount.h was only split out in 5.2.
+            sed -i 's|#include <uapi/linux/mount.h>|#include <linux/mount.h>|' "$SMN"
+            # path_mount() arrived in 5.12.
+            sed -i 's#int pm_ret = path_mount(NULL, &root_path, NULL, MS_PRIVATE | MS_REC, NULL);#int pm_ret = 0; /* 4.19: no path_mount() */#' "$SMN"
+        fi
+
+        echo "[*] Wiring BakaSU into drivers/ ..."
+        rm -f drivers/kernelsu
+        ln -sfn ../KernelSU/kernel drivers/kernelsu
+        grep -q "kernelsu" drivers/Makefile || \
+            printf '\nobj-$(CONFIG_KSU) += kernelsu/\n' >> drivers/Makefile
+        grep -q 'drivers/kernelsu/Kconfig' drivers/Kconfig || \
+            sed -i '/^endmenu/i source "drivers/kernelsu/Kconfig"' drivers/Kconfig
+        KSU_OK=1
+    else
+        echo "[!] BakaSU clone failed; building without root"
+        KSU_OK=0
+    fi
+fi
+
 echo "[*] Preparing ${OUT_DIR}..."
 rm -rf "${OUT_DIR}"
 mkdir -p "${OUT_DIR}"
@@ -145,6 +179,21 @@ cfg_set \
 # Optional kernel-space LED heartbeat, wired in by CI for boot debugging.
 if grep -q '^config DSH_BOOTLED$' drivers/dsh_bootled/Kconfig 2>/dev/null; then
     cfg_set 'CONFIG_DSH_BOOTLED=y'
+fi
+
+# BakaSU needs kprobes to install its syscall hooks; this tree ships
+# CONFIG_KPROBES off in every kona flavour.
+if [ "${KSU_OK:-0}" = "1" ]; then
+    cfg_set \
+        'CONFIG_KALLSYMS=y' \
+        'CONFIG_KPROBES=y' \
+        'CONFIG_KSU=y' \
+        'CONFIG_KSU_MANUAL_HOOK=y' \
+        '# CONFIG_KSU_TRACEPOINT_HOOK is not set' \
+        '# CONFIG_KSU_SUSFS is not set' \
+        'CONFIG_KSU_MANUAL_HOOK_AUTO_SETUID_HOOK=y' \
+        'CONFIG_KSU_MANUAL_HOOK_AUTO_INITRC_HOOK=y' \
+        'CONFIG_KSU_MANUAL_HOOK_AUTO_INPUT_HOOK=y'
 fi
 
 cfg_set \
