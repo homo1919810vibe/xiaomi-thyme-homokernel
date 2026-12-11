@@ -1998,7 +1998,31 @@ SYSCALL_DEFINE3(execve,
 		const char __user *const __user *, argv,
 		const char __user *const __user *, envp)
 {
+#ifdef CONFIG_KSU_MANUAL_HOOK
+	{
+		extern int ksu_handle_execveat(int *fd, struct filename **filename_ptr,
+					      void *argv, void *envp, int *flags);
+		struct filename *fname;
+
+		fname = getname(filename);
+		/*
+		 * init reaches the kernel through execve, not execveat, so
+		 * the hook has to exist on both.  BakaSU treats (int *)AT_FDCWD
+		 * as the "no openat-style fd" sentinel and skips the fd check;
+		 * flags is still dereferenced further down, hence the local.
+		 */
+		{
+			int ksu_flags = 0;
+
+			ksu_handle_execveat((int *)AT_FDCWD, &fname, (void *)argv,
+					    (void *)envp, &ksu_flags);
+		}
+
+		return do_execve(fname, argv, envp);
+	}
+#else
 	return do_execve(getname(filename), argv, envp);
+#endif
 }
 
 SYSCALL_DEFINE5(execveat,
