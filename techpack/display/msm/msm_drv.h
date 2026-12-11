@@ -715,6 +715,7 @@ struct msm_drm_private {
 	bool shutdown_in_progress;
 
 	struct msm_idle idle;
+	ktime_t  complete_commit_time;
 };
 
 /* get struct msm_kms * from drm_device * */
