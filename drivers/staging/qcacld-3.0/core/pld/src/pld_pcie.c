@@ -54,13 +54,16 @@ static int pld_pcie_probe(struct pci_dev *pdev,
 	struct pld_context *pld_context;
 	int ret = 0;
 
+	pr_info("homok-wifi: pld_pcie_probe enter\n");
 	pld_context = pld_get_global_context();
 	if (!pld_context) {
+		pr_info("homok-wifi: pld context NULL\n");
 		ret = -ENODEV;
 		goto out;
 	}
 
 	ret = pld_add_dev(pld_context, &pdev->dev, NULL, PLD_BUS_TYPE_PCIE);
+	pr_info("homok-wifi: pld_add_dev ret %d\n", ret);
 	if (ret)
 		goto out;
 

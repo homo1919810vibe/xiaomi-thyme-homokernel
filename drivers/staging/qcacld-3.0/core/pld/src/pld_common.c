@@ -278,6 +278,7 @@ int pld_register_driver(struct pld_driver_ops *ops)
 	pld_context->pld_driver_state = 0;
 
 	ret = pld_pcie_register_driver();
+	pr_info("homok-wifi: pld_pcie_register_driver ret %d\n", ret);
 	if (ret) {
 		pr_err("Fail to register pcie driver\n");
 		goto fail_pcie;

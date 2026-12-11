@@ -1333,6 +1333,11 @@ int cnss_pci_start_mhi(struct cnss_pci_data *pci_priv)
 	if (ret)
 		goto out;
 
+	cnss_pr_info("HOMOK-DBG: mhi power on done, fbc_image %p rddm_image %p at %llu\n",
+		     pci_priv->mhi_ctrl->fbc_image,
+		     pci_priv->mhi_ctrl->rddm_image,
+		     ktime_get_ns() / 1000000);
+
 	return 0;
 
 out:
@@ -1630,13 +1635,19 @@ int cnss_pci_call_driver_probe(struct cnss_pci_data *pci_priv)
 		clear_bit(CNSS_DRIVER_RECOVERY, &plat_priv->driver_state);
 		complete(&plat_priv->recovery_complete);
 	} else if (test_bit(CNSS_DRIVER_LOADING, &plat_priv->driver_state)) {
+		cnss_pr_info("HOMOK-DBG: wlan probe enter, pci_dev %p device_id 0x%lx state 0x%lx\n",
+			     pci_priv->pci_dev, pci_priv->device_id,
+			     plat_priv->driver_state);
 		ret = pci_priv->driver_ops->probe(pci_priv->pci_dev,
 						  pci_priv->pci_device_id);
 		if (ret) {
 			cnss_pr_err("Failed to probe host driver, err = %d\n",
 				    ret);
+			cnss_pr_info("HOMOK-DBG: wlan probe failed, state 0x%lx\n",
+				     plat_priv->driver_state);
 			goto out;
 		}
+		cnss_pr_info("HOMOK-DBG: wlan probe ok\n");
 		clear_bit(CNSS_DRIVER_RECOVERY, &plat_priv->driver_state);
 		clear_bit(CNSS_DRIVER_LOADING, &plat_priv->driver_state);
 		set_bit(CNSS_DRIVER_PROBED, &plat_priv->driver_state);
