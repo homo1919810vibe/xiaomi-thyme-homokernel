@@ -785,8 +785,11 @@ int dsi_panel_update_backlight(struct dsi_panel *panel,
 			}
 		}
 		rc = mipi_dsi_dcs_set_display_brightness_big_endian(dsi, bl_lvl);
-	} else
+		pr_info("HOMOK-BL: dcs big-endian lvl=%d rc=%d\n", bl_lvl, rc);
+	} else {
 		rc = mipi_dsi_dcs_set_display_brightness(dsi, bl_lvl);
+		pr_info("HOMOK-BL: dcs little-endian lvl=%d rc=%d\n", bl_lvl, rc);
+	}
 
 	if (rc < 0)
 		DSI_ERR("failed to update dcs backlight:%d\n", bl_lvl);
@@ -941,6 +944,11 @@ int dsi_panel_set_backlight(struct dsi_panel *panel, u32 bl_lvl)
 		if (bl_lvl)
 			mi_cfg->last_nonzero_bl_level = bl_lvl;
 	}
+
+	pr_info("HOMOK-BL: set_backlight enter lvl=%d type=%d bl_enable=%d fod_hbm=%d hbm_en=%d hbm51=%d\n",
+		bl_lvl, bl->type, panel->mi_cfg.bl_enable,
+		panel->mi_cfg.fod_hbm_enabled, panel->mi_cfg.hbm_enabled,
+		panel->mi_cfg.hbm_51_ctrl_flag);
 
 	if (dc_skip_set_backlight(panel, bl_lvl)) {
 		DSI_INFO("skip set backlight bacase dc enable %d, bl %d\n",

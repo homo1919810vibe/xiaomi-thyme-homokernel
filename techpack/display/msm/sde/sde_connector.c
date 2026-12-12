@@ -117,8 +117,17 @@ static int sde_backlight_device_update_status(struct backlight_device *bd)
 		bl_lvl = 0;
 	}
 
+	pr_info("HOMOK-BL: update_status in=%d clampmax=%u blmin=%u blmax=%u mapped=%d allow=%d power=%d st=0x%lx\n",
+		bd->props.brightness,
+		display->panel->bl_config.brightness_max_level,
+		display->panel->bl_config.bl_min_level,
+		display->panel->bl_config.bl_max_level,
+		bl_lvl, c_conn->allow_bl_update,
+		bd->props.power, bd->props.state);
+
 	if (!c_conn->allow_bl_update) {
 		c_conn->unset_bl_level = bl_lvl;
+		pr_info("HOMOK-BL: deferred bl_lvl=%d\n", bl_lvl);
 		return 0;
 	}
 
