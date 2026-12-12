@@ -187,9 +187,17 @@ int backlight_device_set_brightness(struct backlight_device *bd,
 				else
 					bd->use_count--;
 			}
+			if (brightness <= 512)
+				pr_info_ratelimited("HOMOK-BL-CORE: set req=%lu old=%d max=%d power=%d state=0x%lx\n",
+					brightness, bd->props.brightness,
+					bd->props.max_brightness, bd->props.power,
+					bd->props.state);
 			pr_debug("set brightness to %lu\n", brightness);
 			bd->props.brightness = brightness;
 			rc = backlight_update_status(bd);
+			if (brightness <= 512)
+				pr_info_ratelimited("HOMOK-BL-CORE: set done req=%lu rc=%d current=%d\n",
+					brightness, rc, bd->props.brightness);
 		}
 	}
 	mutex_unlock(&bd->ops_lock);
@@ -211,6 +219,9 @@ static ssize_t brightness_store(struct device *dev,
 	if (rc)
 		return rc;
 
+	if (brightness <= 512)
+		pr_info_ratelimited("HOMOK-BL-SYSFS: store req=%lu count=%zu\n",
+			brightness, count);
 	bd->usr_brightness_req = brightness;
 	rc = backlight_device_set_brightness(bd, brightness);
 

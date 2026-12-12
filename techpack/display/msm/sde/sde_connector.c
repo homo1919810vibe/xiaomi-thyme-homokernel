@@ -113,9 +113,9 @@ static int sde_backlight_device_update_status(struct backlight_device *bd)
 	}
 
 	if (brightness <= 256)
-		pr_info_ratelimited("HOMOK-BL: input=%d mapped=%d allow=%d power=%d state=0x%lx\n",
-			brightness, bl_lvl, c_conn->allow_bl_update,
-			bd->props.power, bd->props.state);
+		pr_info_ratelimited("HOMOK-BL: input=%d req=%d mapped=%d allow=%d power=%d state=0x%lx\n",
+			brightness, bd->usr_brightness_req, bl_lvl,
+			c_conn->allow_bl_update, bd->props.power, bd->props.state);
 
 	if (!c_conn->allow_bl_update) {
 		c_conn->unset_bl_level = bl_lvl;
