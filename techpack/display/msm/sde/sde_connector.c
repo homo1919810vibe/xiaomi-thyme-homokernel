@@ -103,33 +103,11 @@ static int sde_backlight_device_update_status(struct backlight_device *bd)
 
 	if (brightness) {
 		int bl_min = display->panel->bl_config.bl_min_level ? : 1;
-		int bl_max = display->panel->bl_config.bl_max_level;
-		int input_min = 1;
+		int bl_range = display->panel->bl_config.bl_max_level - bl_min;
 
-		/*
-		 * HyperOS' thyme brightness curve bottoms out around DBV 200 even
-		 * when the slider is at its minimum. Stretch that active range over
-		 * the panel's full DBV range so the hardware can reach its real low
-		 * brightness. Keep this panel-specific: other panels have different
-		 * curves and min-level semantics.
-		 */
-		if (display->panel->mi_cfg.panel_id == 0x4A3200420201) {
-			input_min = min_t(int, 200,
-				display->panel->bl_config.brightness_max_level);
-		}
-
-		if (brightness <= input_min) {
-			bl_lvl = bl_min;
-		} else if (display->panel->bl_config.brightness_max_level <=
-			   input_min || bl_max <= bl_min) {
-			bl_lvl = min_t(int, brightness, bl_max);
-		} else {
-			u64 scaled = (u64)(brightness - input_min) *
-				(bl_max - bl_min);
-
-			bl_lvl = bl_min + DIV_ROUND_CLOSEST_ULL(scaled,
-				display->panel->bl_config.brightness_max_level - input_min);
-		}
+		/* Map the UI brightness range onto the panel's raw DBV range. */
+		bl_lvl = bl_min + DIV_ROUND_CLOSEST((brightness - 1) * bl_range,
+			display->panel->bl_config.brightness_max_level - 1);
 	} else {
 		bl_lvl = 0;
 	}
