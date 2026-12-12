@@ -1,19 +1,35 @@
-Linux kernel
-============
+# Xiaomi 10S（thyme）内核
 
-There are several guides for kernel developers and users. These guides can
-be rendered in a number of formats, like HTML and PDF. Please read
-Documentation/admin-guide/README.rst first.
+本项目面向 Xiaomi 10S（代号 `thyme`、型号 M2102J2SC），目标是在 HyperOS vendor 环境下提供基于 LineageOS 24.0 内核基础的可用内核。
 
-In order to build the documentation, use ``make htmldocs`` or
-``make pdfdocs``.  The formatted documentation can also be read online at:
+## 当前内容
 
-    https://www.kernel.org/doc/html/latest/
+- Xiaomi SM8250 平台适配；
+- QCA6390 无线网络固件加载兼容；
+- 显示、指纹、NFC、BakaSU 及 HyperOS vendor 对接修复；
+- 小米 `brightness_clone` backlight 接口兼容；
+- `mi_iorapd` 启动预读接口，兼容 HyperOS 的 `/system_ext/bin/iorapd`；
+- Millet 冻结框架基础接口；
+- WALT、uclamp 和 Android 调度框架的现有平台支持。
 
-There are various text files in the Documentation/ subdirectory,
-several of them using the Restructured Text markup notation.
-See Documentation/00-INDEX for a list of what is contained in each file.
+## IORAP 说明
 
-Please read the Documentation/process/changes.rst file, as it contains the
-requirements for building and running the kernel, and information about
-the problems which may result by upgrading your kernel.
+`mi_iorapd` 提供 `/dev/iorap_dev` 以及 `/proc/iorap_node` 状态接口，用于兼容 HyperOS 的启动预读服务。实现采用与 vendor ABI 兼容的 ioctl 接口，并对应用包名、路径和预读缓存规模进行限制。
+
+该部分代码来自本项目维护者 `homo1919810vibe` 在其公开内核 fork 中的独立实现，移植时仅选取 IORAP 相关文件和构建配置，未合入 aptusitu 分支的代码。
+
+## 构建
+
+请使用项目提供的构建脚本和 CI 工作流。构建目标为 `thyme`，HyperOS/MIUI vendor 目标使用 `target_os=miui`。
+
+## 贡献者
+
+感谢以下贡献者：
+
+- **homo1919810vibe**：项目维护、thyme 设备适配、Wi-Fi 固件兼容、显示与 backlight 对接、IORAP 接口及构建修复；
+- **UtsavBalar1231**：SM8250 平台内核基础、设备适配参考以及 Xiaomi 显示和 thermal 相关改动；
+- **LineageOS、Android Open Source Project 及 Linux 内核社区贡献者**：提供基础内核、Android 平台接口和通用内核实现。
+
+## 许可
+
+除另有说明外，本项目遵循 Linux 内核采用的 GPL-2.0 许可。各子目录中的文件以其原有版权声明和许可证为准。
