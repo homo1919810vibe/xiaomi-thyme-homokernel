@@ -228,7 +228,7 @@ static int __init bbg_init(void)
 	return 0;
 }
 
-security_initcall(bbg_init);
+subsys_initcall(bbg_init);
 
 MODULE_DESCRIPTION("protect All Block & Power by TG@qdykernel");
 MODULE_AUTHOR("秋刀鱼 & https://t.me/qdykernel");
