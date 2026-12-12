@@ -29,8 +29,8 @@ MAKE_OPTS=(
     SUBARCH="${SUBARCH}"
     LLVM=1
     LLVM_IAS=1
-    CC="ccache clang"
-    HOSTCC="ccache clang"
+    CC="clang"
+    HOSTCC="clang"
     CROSS_COMPILE="${CROSS_COMPILE}"
     CROSS_COMPILE_ARM32="${CROSS_COMPILE_ARM32}"
 )
