@@ -44,14 +44,20 @@ static QDF_STATUS qdf_file_read_fs(const char *path, char **out_buf)
 	mm_segment_t oldfs;
 	loff_t pos = 0;
 	ssize_t n;
+	ssize_t total = 0;
 	char *buf;
 	char full[256];
 	int size;
+	int path_len;
 
 	*out_buf = NULL;
 
-	/* the caller passes a path relative to the firmware root */
-	snprintf(full, sizeof(full), "/vendor/firmware/%s", path);
+	/* The caller passes a path relative to the firmware root. */
+	path_len = snprintf(full, sizeof(full), "/vendor/firmware/%s", path);
+	if (path_len < 0 || path_len >= sizeof(full)) {
+		qdf_err("Firmware path is too long: %s", path);
+		return QDF_STATUS_E_INVAL;
+	}
 
 	filp = filp_open(full, O_RDONLY, 0);
 	if (IS_ERR(filp)) {
@@ -60,6 +66,12 @@ static QDF_STATUS qdf_file_read_fs(const char *path, char **out_buf)
 	}
 
 	inode = file_inode(filp);
+	if (!S_ISREG(inode->i_mode)) {
+		qdf_err("Not a regular file: %s", full);
+		filp_close(filp, NULL);
+		return QDF_STATUS_E_FAILURE;
+	}
+
 	size = i_size_read(inode);
 	if (size <= 0 || size > 1024 * 1024) {
 		qdf_err("Bad size %d for %s", size, full);
@@ -75,17 +87,23 @@ static QDF_STATUS qdf_file_read_fs(const char *path, char **out_buf)
 
 	oldfs = get_fs();
 	set_fs(KERNEL_DS);
-	n = kernel_read(filp, buf, size, &pos);
+	while (total < size) {
+		n = kernel_read(filp, buf + total, size - total, &pos);
+		if (n <= 0)
+			break;
+		total += n;
+	}
 	set_fs(oldfs);
 	filp_close(filp, NULL);
 
-	if (n <= 0) {
-		qdf_err("Failed to read %s: %zd", full, n);
+	if (total != size) {
+		qdf_err("Short read for %s: %zd/%d (last rc %zd)",
+			full, total, size, n);
 		qdf_mem_free(buf);
 		return QDF_STATUS_E_FAILURE;
 	}
 
-	buf[n] = '\0';
+	buf[size] = '\0';
 	*out_buf = buf;
 
 	return QDF_STATUS_SUCCESS;

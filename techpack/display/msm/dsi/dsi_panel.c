@@ -750,8 +750,9 @@ int dsi_panel_update_backlight(struct dsi_panel *panel,
 	u32 bl_lvl)
 {
 	int rc = 0;
+	int vi_rc = 0;
 	struct mipi_dsi_device *dsi;
-	struct dsi_panel_mi_cfg *mi_cfg = &panel->mi_cfg;
+	struct dsi_panel_mi_cfg *mi_cfg;
 	static int use_count = 10;
 	struct dsi_backlight_config *bl;
 
@@ -760,6 +761,7 @@ int dsi_panel_update_backlight(struct dsi_panel *panel,
 		return -EINVAL;
 	}
 
+	mi_cfg = &panel->mi_cfg;
 	dsi = &panel->mipi_device;
 	bl = &panel->bl_config;
 
@@ -779,20 +781,22 @@ int dsi_panel_update_backlight(struct dsi_panel *panel,
 
 		if (!mi_cfg->in_aod &&mi_cfg->vi_setting_enabled) {
 			if (bl_lvl >= mi_cfg->vi_switch_threshold) {
-				rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_MI_VI_SETTING_HIGH);
+				vi_rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_MI_VI_SETTING_HIGH);
 			} else {
-				rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_MI_VI_SETTING_LOW);
+				vi_rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_MI_VI_SETTING_LOW);
 			}
 		}
 		rc = mipi_dsi_dcs_set_display_brightness_big_endian(dsi, bl_lvl);
-		pr_info("HOMOK-BL: dcs big-endian lvl=%d rc=%d\n", bl_lvl, rc);
 	} else {
 		rc = mipi_dsi_dcs_set_display_brightness(dsi, bl_lvl);
-		pr_info("HOMOK-BL: dcs little-endian lvl=%d rc=%d\n", bl_lvl, rc);
 	}
 
+	if (vi_rc < 0)
+		DSI_ERR("failed to update VI setting: %d\n", vi_rc);
 	if (rc < 0)
 		DSI_ERR("failed to update dcs backlight:%d\n", bl_lvl);
+	if (rc >= 0 && vi_rc < 0)
+		rc = vi_rc;
 
 	if (mi_cfg->local_hbm_enabled) {
 		if (bl_lvl > 2047 && mi_cfg->dim_fp_dbv_max_in_hbm_flag == false) {
@@ -945,7 +949,7 @@ int dsi_panel_set_backlight(struct dsi_panel *panel, u32 bl_lvl)
 			mi_cfg->last_nonzero_bl_level = bl_lvl;
 	}
 
-	pr_info("HOMOK-BL: set_backlight enter lvl=%d type=%d bl_enable=%d fod_hbm=%d hbm_en=%d hbm51=%d\n",
+	pr_debug_ratelimited("HOMOK-BL: set_backlight enter lvl=%d type=%d bl_enable=%d fod_hbm=%d hbm_en=%d hbm51=%d\n",
 		bl_lvl, bl->type, panel->mi_cfg.bl_enable,
 		panel->mi_cfg.fod_hbm_enabled, panel->mi_cfg.hbm_enabled,
 		panel->mi_cfg.hbm_51_ctrl_flag);

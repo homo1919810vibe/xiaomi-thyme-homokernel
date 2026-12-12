@@ -103,31 +103,46 @@ static int sde_backlight_device_update_status(struct backlight_device *bd)
 
 	if (brightness) {
 		int bl_min = display->panel->bl_config.bl_min_level ? : 1;
-		int bl_range = display->panel->bl_config.bl_max_level - bl_min;
+		int bl_max = display->panel->bl_config.bl_max_level;
+		int input_min = 1;
 
 		/*
-		 * Map the UI brightness range onto the panel's own range.
-		 * Clamping against bl_max_level here would cut every UI value
-		 * above the panel's raw maximum, which on this device means
-		 * almost all of them.
+		 * HyperOS' thyme brightness curve bottoms out around DBV 200 even
+		 * when the slider is at its minimum. Stretch that active range over
+		 * the panel's full DBV range so the hardware can reach its real low
+		 * brightness. Keep this panel-specific: other panels have different
+		 * curves and min-level semantics.
 		 */
-		bl_lvl = bl_min + DIV_ROUND_CLOSEST((brightness - 1) * bl_range,
-			display->panel->bl_config.brightness_max_level - 1);
+		if (display->panel->mi_cfg.panel_id == 0x4A3200420201) {
+			input_min = min_t(int, 200,
+				display->panel->bl_config.brightness_max_level);
+		}
+
+		if (brightness <= input_min) {
+			bl_lvl = bl_min;
+		} else if (display->panel->bl_config.brightness_max_level <=
+			   input_min || bl_max <= bl_min) {
+			bl_lvl = min_t(int, brightness, bl_max);
+		} else {
+			u64 scaled = (u64)(brightness - input_min) *
+				(bl_max - bl_min);
+
+			bl_lvl = bl_min + DIV_ROUND_CLOSEST_ULL(scaled,
+				display->panel->bl_config.brightness_max_level - input_min);
+		}
 	} else {
 		bl_lvl = 0;
 	}
 
-	pr_info("HOMOK-BL: update_status in=%d clampmax=%u blmin=%u blmax=%u mapped=%d allow=%d power=%d st=0x%lx\n",
-		bd->props.brightness,
-		display->panel->bl_config.brightness_max_level,
-		display->panel->bl_config.bl_min_level,
-		display->panel->bl_config.bl_max_level,
-		bl_lvl, c_conn->allow_bl_update,
-		bd->props.power, bd->props.state);
+	if (brightness <= 256)
+		pr_info_ratelimited("HOMOK-BL: input=%d mapped=%d allow=%d power=%d state=0x%lx\n",
+			brightness, bl_lvl, c_conn->allow_bl_update,
+			bd->props.power, bd->props.state);
 
 	if (!c_conn->allow_bl_update) {
 		c_conn->unset_bl_level = bl_lvl;
-		pr_info("HOMOK-BL: deferred bl_lvl=%d\n", bl_lvl);
+		c_conn->unset_bl_level_valid = true;
+		pr_debug_ratelimited("HOMOK-BL: deferred bl_lvl=%d\n", bl_lvl);
 		return 0;
 	}
 
@@ -141,7 +156,10 @@ static int sde_backlight_device_update_status(struct backlight_device *bd)
 		}
 		rc = c_conn->ops.set_backlight(&c_conn->base,
 				c_conn->display, bl_lvl);
-		c_conn->unset_bl_level = 0;
+		if (!rc) {
+			c_conn->unset_bl_level = 0;
+			c_conn->unset_bl_level_valid = false;
+		}
 		c_conn->mi_dimlayer_state.current_backlight = bl_lvl;
 	}
 
@@ -183,6 +201,7 @@ static int sde_backlight_setup(struct sde_connector *c_conn,
 	bl_config = &display->panel->bl_config;
 	props.max_brightness = bl_config->brightness_max_level;
 	props.brightness = bl_config->brightness_init_level;
+	props.brightness_clone_backup = bl_config->brightness_init_level;
 	snprintf(bl_node_name, BL_NODE_NAME_SIZE, "panel%u-backlight",
 							display_count);
 	c_conn->bl_device = backlight_device_register(bl_node_name, dev->dev,
@@ -634,10 +653,11 @@ static int _sde_connector_update_bl_scale(struct sde_connector *c_conn)
 
 	if (!c_conn->allow_bl_update) {
 		c_conn->unset_bl_level = bl_config->bl_level;
+		c_conn->unset_bl_level_valid = true;
 		return 0;
 	}
 
-	if (c_conn->unset_bl_level)
+	if (c_conn->unset_bl_level_valid)
 		bl_config->bl_level = c_conn->unset_bl_level;
 
 	bl_config->bl_scale = c_conn->bl_scale > MAX_BL_SCALE_LEVEL ?
@@ -650,7 +670,10 @@ static int _sde_connector_update_bl_scale(struct sde_connector *c_conn)
 		bl_config->bl_level);
 	rc = c_conn->ops.set_backlight(&c_conn->base,
 			dsi_display, bl_config->bl_level);
-	c_conn->unset_bl_level = 0;
+	if (!rc) {
+		c_conn->unset_bl_level = 0;
+		c_conn->unset_bl_level_valid = false;
+	}
 
 	return rc;
 }
@@ -784,7 +807,7 @@ static int _sde_connector_update_dirty_properties(
 	 * Special handling for postproc properties and
 	 * for updating backlight if any unset backlight level is present
 	 */
-	if (c_conn->bl_scale_dirty || c_conn->unset_bl_level) {
+	if (c_conn->bl_scale_dirty || c_conn->unset_bl_level_valid) {
 		_sde_connector_update_bl_scale(c_conn);
 		c_conn->bl_scale_dirty = false;
 	}
@@ -1353,12 +1376,8 @@ void sde_connector_helper_bridge_enable(struct drm_connector *connector)
 		c_conn->bl_device->props.power = FB_BLANK_UNBLANK;
 		c_conn->bl_device->props.state &= ~BL_CORE_FBBLANK;
 		if (!(display->panel->cur_mode->dsi_mode_flags & DSI_MODE_FLAG_DMS)
-			&& !(display->panel->cur_mode->dsi_mode_flags & DSI_MODE_FLAG_DMS_FPS)){
-			if(c_conn->bl_device->props.brightness != 0)
-			{
-				backlight_update_status(c_conn->bl_device);
-			}
-		}
+			&& !(display->panel->cur_mode->dsi_mode_flags & DSI_MODE_FLAG_DMS_FPS))
+			backlight_update_status(c_conn->bl_device);
 	}
 	c_conn->panel_dead = false;
 }

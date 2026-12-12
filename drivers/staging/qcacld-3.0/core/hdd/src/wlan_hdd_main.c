@@ -11861,8 +11861,8 @@ struct hdd_context *hdd_context_create(struct device *dev)
 	 */
 	status = cfg_parse(WLAN_INI_FILE_DEFAULT);
 	if (QDF_IS_STATUS_ERROR(status)) {
-		hdd_err("Failed to parse cfg %s; status:%d\n",
-			WLAN_INI_FILE, status);
+		hdd_err("Failed to parse cfg %s (fallback for %s); status:%d\n",
+			WLAN_INI_FILE_DEFAULT, WLAN_INI_FILE, status);
 		ret = qdf_status_to_os_return(status);
 		goto err_free_config;
 	}
