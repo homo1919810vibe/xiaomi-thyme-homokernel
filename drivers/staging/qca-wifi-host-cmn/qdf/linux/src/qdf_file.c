@@ -17,12 +17,79 @@
  */
 
 #include <linux/firmware.h>
+#include <linux/fs.h>
+#include <linux/namei.h>
+#include <linux/slab.h>
+#include <linux/uaccess.h>
 #include "qdf_file.h"
 #include "qdf_mem.h"
 #include "qdf_module.h"
 #include "qdf_status.h"
 #include "qdf_trace.h"
 #include "qdf_types.h"
+
+/*
+ * qdf_file_read_fs() - read a file straight through the VFS.
+ *
+ * Android keeps firmware below /vendor/firmware, which is not part of
+ * the firmware loader's search path.  The loader would fall back to the
+ * sysfs interface and rely on ueventd, and that path does not resolve
+ * the symlinks some vendor images use for the chip ini files.  A plain
+ * filp_open() follows them and works from any context.
+ */
+static QDF_STATUS qdf_file_read_fs(const char *path, char **out_buf)
+{
+	struct file *filp;
+	struct inode *inode;
+	mm_segment_t oldfs;
+	loff_t pos = 0;
+	ssize_t n;
+	char *buf;
+	char full[256];
+	int size;
+
+	*out_buf = NULL;
+
+	/* the caller passes a path relative to the firmware root */
+	snprintf(full, sizeof(full), "/vendor/firmware/%s", path);
+
+	filp = filp_open(full, O_RDONLY, 0);
+	if (IS_ERR(filp)) {
+		qdf_err("Failed to open %s: %ld", full, PTR_ERR(filp));
+		return QDF_STATUS_E_FAILURE;
+	}
+
+	inode = file_inode(filp);
+	size = i_size_read(inode);
+	if (size <= 0 || size > 1024 * 1024) {
+		qdf_err("Bad size %d for %s", size, full);
+		filp_close(filp, NULL);
+		return QDF_STATUS_E_FAILURE;
+	}
+
+	buf = qdf_mem_malloc(size + 1);
+	if (!buf) {
+		filp_close(filp, NULL);
+		return QDF_STATUS_E_NOMEM;
+	}
+
+	oldfs = get_fs();
+	set_fs(KERNEL_DS);
+	n = kernel_read(filp, buf, size, &pos);
+	set_fs(oldfs);
+	filp_close(filp, NULL);
+
+	if (n <= 0) {
+		qdf_err("Failed to read %s: %zd", full, n);
+		qdf_mem_free(buf);
+		return QDF_STATUS_E_FAILURE;
+	}
+
+	buf[n] = '\0';
+	*out_buf = buf;
+
+	return QDF_STATUS_SUCCESS;
+}
 
 QDF_STATUS qdf_file_read(const char *path, char **out_buf)
 {
@@ -34,8 +101,10 @@ QDF_STATUS qdf_file_read(const char *path, char **out_buf)
 
 	errno = request_firmware(&fw, path, NULL);
 	if (errno) {
-		qdf_err("Failed to read file %s", path);
-		return QDF_STATUS_E_FAILURE;
+		/* fall back to a direct read; see qdf_file_read_fs() below */
+		qdf_err("request_firmware(%s) failed: %d, trying filesystem",
+			path, errno);
+		return qdf_file_read_fs(path, out_buf);
 	}
 
 	/* qdf_mem_malloc zeros new memory; +1 size ensures null-termination */
