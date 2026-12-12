@@ -41,12 +41,12 @@ jobs:
             -o "$HOME/toolchain/clang.tar.gz"
           tar -xzf "$HOME/toolchain/clang.tar.gz" -C "$HOME/toolchain"
           echo "$HOME/toolchain/bin" >> "$GITHUB_PATH"
-          command -v clang
-          command -v ld.lld
+          test -x "$HOME/toolchain/bin/clang"
+          test -x "$HOME/toolchain/bin/ld.lld"
           command -v make
           command -v python3
-          clang --version
-          ld.lld --version
+          "$HOME/toolchain/bin/clang" --version
+          "$HOME/toolchain/bin/ld.lld" --version
 
       - name: 配置启动调试 LED
         if: ${{ inputs.bootled }}
