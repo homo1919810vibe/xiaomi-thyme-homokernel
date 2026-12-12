@@ -1,6 +1,6 @@
 # Xiaomi 10S（thyme）内核
 
-本项目面向 Xiaomi 10S（代号 `thyme`、型号 M2102J2SC），目标是在 HyperOS vendor 环境下提供基于 LineageOS 24.0 内核基础的可用内核。
+本项目面向 Xiaomi 10S（代号 `thyme`、型号 M2102J2SC），目标是在 HyperOS vendor 环境下提供适用于该设备的可用内核。
 
 ## 当前内容
 
@@ -24,11 +24,11 @@
 
 ## 贡献者
 
-感谢以下贡献者：
+感谢以下项目及贡献者：
 
-- **homo1919810vibe**：项目维护、thyme 设备适配、Wi-Fi 固件兼容、显示与 backlight 对接、IORAP 接口及构建修复；
 - **UtsavBalar1231**：SM8250 平台内核基础、设备适配参考以及 Xiaomi 显示和 thermal 相关改动；
-- **LineageOS、Android Open Source Project 及 Linux 内核社区贡献者**：提供基础内核、Android 平台接口和通用内核实现。
+- **LineageOS、Android Open Source Project 及 Linux 内核社区贡献者**：提供基础内核、Android 平台接口和通用内核实现；
+- **IORAP、Millet 及相关开源项目贡献者**：提供 Android 启动预读、冻结框架和系统集成方面的参考实现。
 
 ## 许可
 

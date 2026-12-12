@@ -1225,6 +1225,24 @@ static int fg_gen4_get_prop_soc_scale(struct fg_gen4_chip *chip)
 	fg_dbg(fg, FG_FVSS, "Vbatt now=%d Vbatt avg=%d Vbatt res=%d\n",
 		chip->vbatt_now, chip->vbatt_avg, chip->vbatt_res);
 
+	/* Recover from rapid SOC decrease once the battery has recovered. */
+	if (chip->vbatt_avg > 3700) {
+		if (chip->dt.rapid_soc_dec_en && chip->rapid_soc_dec_en) {
+			fg_dbg(fg, FG_STATUS,
+				"Vbatt > 3700mV, exit rapid SOC decrease\n");
+			rc = fg_gen4_rapid_soc_config(chip, false);
+			if (rc < 0) {
+				pr_err("failed to exit rapid SOC decrease, rc=%d\n", rc);
+			} else {
+				chip->rapid_soc_dec_en = false;
+			}
+		} else if (chip->vbatt_low) {
+			fg_dbg(fg, FG_STATUS,
+				"Vbatt > 3700mV, clear vbatt_low\n");
+			chip->vbatt_low = false;
+		}
+	}
+
 	return rc;
 }
 
