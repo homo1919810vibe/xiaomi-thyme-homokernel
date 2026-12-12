@@ -9,14 +9,19 @@
 - 显示、指纹、NFC、BakaSU 及 HyperOS vendor 对接修复；
 - 小米 `brightness_clone` backlight 接口兼容；
 - `mi_iorapd` 启动预读接口，兼容 HyperOS 的 `/system_ext/bin/iorapd`；
+- 可选的 Baseband Guard 分区写保护；
 - Millet 冻结框架基础接口；
 - WALT、uclamp 和 Android 调度框架的现有平台支持。
+
+## 安全功能
+
+Baseband Guard 在 HyperOS/MIUI 构建中启用，按分区 allowlist 拦截未经允许的块设备写入和破坏性 ioctl。为保留系统内更新能力，boot 与 recovery 分区保护默认关闭。其他刷机或维护工具可能因分区写入被拒而失败；如需关闭，可在构建配置中禁用 `CONFIG_BBG`。
 
 ## IORAP 说明
 
 `mi_iorapd` 提供 `/dev/iorap_dev` 以及 `/proc/iorap_node` 状态接口，用于兼容 HyperOS 的启动预读服务。实现采用与 vendor ABI 兼容的 ioctl 接口，并对应用包名、路径和预读缓存规模进行限制。
 
-该部分代码来自本项目维护者 `homo1919810vibe` 在其公开内核 fork 中的独立实现，移植时仅选取 IORAP 相关文件和构建配置，未合入 aptusitu 分支的代码。
+该部分代码来自项目维护者公开内核 fork 中的独立实现，移植时仅选取 IORAP 相关文件和构建配置。
 
 ## 构建
 

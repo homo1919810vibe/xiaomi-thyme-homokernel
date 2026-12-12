@@ -1,108 +1,86 @@
-name: Build homokernel
+name: 构建 thyme 内核
 
 on:
   workflow_dispatch:
     inputs:
-      device:
-        description: 'Device codename'
-        required: true
-        default: 'thyme'
-        type: choice
-        options:
-          - thyme
-          - umi
-          - cmi
-          - cas
-          - apollo
-          - alioth
-          - lmi
-      bootled:
-        description: 'Blink an LED from a kernel thread (boot debugging)'
-        required: false
-        type: boolean
-        default: false
       target_os:
-        description: 'Target OS'
+        description: 构建目标
         required: true
-        default: 'miui'
+        default: miui
         type: choice
         options:
           - miui
           - aosp
+      bootled:
+        description: 启用启动调试 LED
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
 
 jobs:
   build:
-    name: Build ${{ github.event.inputs.device }} | OS:${{ github.event.inputs.target_os }}
+    name: 构建 thyme（${{ inputs.target_os }}）
     runs-on: ubuntu-22.04
-
     steps:
-      - name: Checkout
-        uses: actions/checkout@v7
+      - name: 检出本仓库
+        uses: actions/checkout@v4
         with:
           fetch-depth: 1
 
-      - name: Install dependencies
+      - name: 准备固定版本 Clang
         run: |
-          sudo apt-get update
-          sudo apt-get install -y bc bison build-essential ccache curl flex gawk \
-            git gnupg gperf imagemagick libncurses-dev \
-            lib32readline-dev lib32z1-dev liblz4-tool \
-            libsdl1.2-dev libssl-dev libxml2 libxml2-utils lzop pngcrush \
-            rsync schedtool squashfs-tools xsltproc zip zlib1g-dev python3
+          set -eu
+          test -x /usr/bin/curl
+          test -x /usr/bin/tar
+          mkdir -p "$HOME/toolchain"
+          curl -fL --retry 4 --retry-all-errors \
+            https://github.com/ZyCromerZ/Clang/releases/download/16.0.6-20260807-release/Clang-16.0.6-20260807.tar.gz \
+            -o "$HOME/toolchain/clang.tar.gz"
+          tar -xzf "$HOME/toolchain/clang.tar.gz" -C "$HOME/toolchain"
+          echo "$HOME/toolchain/bin" >> "$GITHUB_PATH"
+          command -v clang
+          command -v ld.lld
+          command -v make
+          command -v python3
+          clang --version
+          ld.lld --version
 
-      - name: Cache ccache
-        uses: actions/cache@v6
-        with:
-          path: ~/.cache/ccache
-          key: ${{ runner.os }}-homo-ccache-${{ github.event.inputs.device }}-${{ github.run_id }}
-          restore-keys: |
-            ${{ runner.os }}-homo-ccache-${{ github.event.inputs.device }}-
-            ${{ runner.os }}-homo-ccache-
-
-      - name: Setup clang
+      - name: 配置启动调试 LED
+        if: ${{ inputs.bootled }}
         run: |
-          mkdir -p $HOME/zyc-clang
-          cd $HOME/zyc-clang
-          wget -q https://github.com/ZyCromerZ/Clang/releases/download/16.0.6-20260807-release/Clang-16.0.6-20260807.tar.gz
-          tar -zxf Clang-16.0.6-20260807.tar.gz
-          echo "$HOME/zyc-clang/bin" >> $GITHUB_PATH
-
-      - name: Install dsh_bootled
-        if: ${{ github.event.inputs.bootled == 'true' }}
-        run: |
-          set -e
+          set -eu
+          test -f .github/dsh_bootled.c
           mkdir -p drivers/dsh_bootled
           cp .github/dsh_bootled.c drivers/dsh_bootled/dsh_bootled.c
-          # Kconfig must start at column 0; printf keeps it independent of
-          # the run: block indentation
-          {
-            printf 'config DSH_BOOTLED\n'
-            printf '\tbool "Kernel-space LED heartbeat for boot debugging"\n'
-            printf '\tdepends on LEDS_TRIGGERS\n'
-            printf '\thelp\n'
-            printf '\t  Blink an LED from a kernel thread so that a hang or\n'
-            printf '\t  panic during an otherwise silent boot can be seen.\n'
-          } > drivers/dsh_bootled/Kconfig
-          printf 'obj-$(CONFIG_DSH_BOOTLED) += dsh_bootled.o\n' \
+          printf '%s\n' \
+            'config DSH_BOOTLED' \
+            '  bool "Kernel-space LED heartbeat for boot debugging"' \
+            '  depends on LEDS_TRIGGERS' \
+            '  help' \
+            '    Blink an LED from a kernel thread for boot diagnostics.' \
+            > drivers/dsh_bootled/Kconfig
+          printf '%s\n' 'obj-$(CONFIG_DSH_BOOTLED) += dsh_bootled.o' \
             > drivers/dsh_bootled/Makefile
           grep -q 'dsh_bootled' drivers/Makefile || \
-            printf '\nobj-$(CONFIG_DSH_BOOTLED) += dsh_bootled/\n' \
-              >> drivers/Makefile
+            printf '\nobj-$(CONFIG_DSH_BOOTLED) += dsh_bootled/\n' >> drivers/Makefile
           grep -q 'drivers/dsh_bootled/Kconfig' drivers/Kconfig || \
             sed -i '/^endmenu/i source "drivers/dsh_bootled/Kconfig"' drivers/Kconfig
-          grep -n 'dsh_bootled' drivers/Makefile drivers/Kconfig
-          cat drivers/dsh_bootled/Kconfig
 
-      - name: Build
+      - name: 构建内核
+        env:
+          USE_CCACHE: '1'
         run: |
-          chmod +x build_kernel.sh
-          ./build_kernel.sh "${{ github.event.inputs.device }}" "${{ github.event.inputs.target_os }}"
+          set -eu
+          ./build_kernel.sh thyme "${{ inputs.target_os }}"
 
-      - name: Upload kernel image
+      - name: 上传构建产物
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v4
         with:
-          name: homokernel-${{ github.event.inputs.device }}-${{ github.event.inputs.target_os }}-${{ github.run_id }}
+          name: homokernel-thyme-${{ inputs.target_os }}-${{ github.run_id }}
           path: |
             out_*/arch/arm64/boot/Image
             out_*/arch/arm64/boot/dtb

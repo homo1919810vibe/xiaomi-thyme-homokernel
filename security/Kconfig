@@ -277,12 +277,31 @@ choice
 
 endchoice
 
+config BBG
+	bool "Baseband Guard block-device protection"
+	depends on SECURITY
+	default n
+	help
+	  Protect selected Android block partitions from writes and destructive
+	  block ioctls using the legacy 4.19 LSM hook API.
+
+config BBG_BLOCK_BOOT
+	bool "Protect boot partitions"
+	depends on BBG
+	default n
+
+config BBG_BLOCK_RECOVERY
+	bool "Protect recovery partition"
+	depends on BBG
+	default n
+
 config LSM
 	string "Ordered list of enabled LSMs"
 	default "lockdown,yama,loadpin,safesetid,integrity,smack,selinux,tomoyo,apparmor,bpf" if DEFAULT_SECURITY_SMACK
 	default "lockdown,yama,loadpin,safesetid,integrity,apparmor,selinux,smack,tomoyo,bpf" if DEFAULT_SECURITY_APPARMOR
 	default "lockdown,yama,loadpin,safesetid,integrity,tomoyo,bpf" if DEFAULT_SECURITY_TOMOYO
 	default "lockdown,yama,loadpin,safesetid,integrity,bpf" if DEFAULT_SECURITY_DAC
+	default "lockdown,yama,loadpin,safesetid,integrity,selinux,smack,tomoyo,apparmor,bpf,baseband_guard" if BBG
 	default "lockdown,yama,loadpin,safesetid,integrity,selinux,smack,tomoyo,apparmor,bpf"
 	help
 	  A comma-separated list of LSMs, in initialization order.
@@ -292,6 +311,7 @@ config LSM
 	  If unsure, leave this as the default.
 
 source "security/Kconfig.hardening"
+source "security/baseband_guard/Kconfig"
 
 endmenu
 

@@ -151,6 +151,10 @@ if [ "${TARGET_OS}" = "miui" ]; then
     # MILLET_BINDER_GKI stays off: it reaches into binder internals that
     # this tree keeps private to drivers/android/binder.c.
     cfg_set \
+        'CONFIG_BBG=y' \
+        '# CONFIG_BBG_BLOCK_BOOT is not set' \
+        '# CONFIG_BBG_BLOCK_RECOVERY is not set' \
+        'CONFIG_LSM="lockdown,yama,loadpin,safesetid,integrity,selinux,smack,tomoyo,apparmor,bpf,baseband_guard"' \
         'CONFIG_MIHW=y' \
         'CONFIG_ANDROID_VENDOR_HOOKS=y' \
         'CONFIG_MILLET_CORE=y' \
