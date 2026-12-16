@@ -31,6 +31,13 @@ if [ "${KSU_BACKEND}" = "none" ]; then
     SUSFS=0
 fi
 
+# NOMOUNT=1 integrates the NoMount path-redirection subsystem.
+NOMOUNT="${NOMOUNT:-0}"
+case "${NOMOUNT}" in
+    1|true|TRUE|yes|y|Y|on) NOMOUNT=1 ;;
+    *) NOMOUNT=0 ;;
+esac
+
 KERNEL_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "${KERNEL_DIR}"
 
@@ -145,6 +152,47 @@ PYSMN
     grep -q 'drivers/kernelsu/Kconfig' drivers/Kconfig || \
         sed -i '/^endmenu/i source "drivers/kernelsu/Kconfig"' drivers/Kconfig
     KSU_OK=1
+fi
+
+# NoMount is a VFS path-redirection subsystem, independent of the root
+# backend.  Its own setup script wires it into fs/; do the same here so a
+# fresh checkout builds the same way.
+if [ "${NOMOUNT}" = "1" ]; then
+    echo "==========================================="
+    echo " [*] Initializing NoMount"
+    echo "==========================================="
+    NOMOUNT_REF="v2.3.1"
+    rm -rf NoMount
+    if ! git clone --depth=1 --branch "${NOMOUNT_REF}" \
+            https://github.com/maxsteeel/nomount NoMount; then
+        echo "[!] NoMount clone failed"
+        exit 1
+    fi
+    if [ ! -d NoMount/kernel/src ]; then
+        echo "[!] NoMount/kernel/src missing"
+        exit 1
+    fi
+    rm -f fs/nomount
+    ln -sfn ../NoMount/kernel/src fs/nomount
+    grep -q "nomount" fs/Makefile || \
+        printf '\nobj-$(CONFIG_NOMOUNT) += nomount/\n' >> fs/Makefile
+    if ! grep -q 'source "fs/nomount/Kconfig"' fs/Kconfig; then
+        python3 - <<'NMK'
+p = 'fs/Kconfig'
+s = open(p, encoding='utf-8').read()
+i = s.rfind('endmenu')
+if i < 0:
+    raise SystemExit('no endmenu in fs/Kconfig')
+s = s[:i] + 'source "fs/nomount/Kconfig"\n\n' + s[i:]
+open(p, 'w', encoding='utf-8').write(s)
+NMK
+    fi
+    echo "[+] NoMount wired into fs/"
+else
+    # Drop wiring left by an earlier local build, so NOMOUNT=0 is deterministic.
+    rm -f fs/nomount
+    sed -i '/obj-\$(CONFIG_NOMOUNT) += nomount\//d' fs/Makefile
+    sed -i '/source "fs\/nomount\/Kconfig"/d' fs/Kconfig
 fi
 
 echo "[*] Preparing ${OUT_DIR}..."
@@ -303,6 +351,12 @@ if [ "${KSU_OK:-0}" = "1" ]; then
     fi
 fi
 
+# NoMount's Kconfig selects KEYS by itself; only the main symbol has to be
+# set here.
+if [ "${NOMOUNT}" = "1" ]; then
+    cfg_set 'CONFIG_NOMOUNT=y'
+fi
+
 # /vendor ships its .ko files built against the stock kernel's
 # module_layout CRC.  This tree's struct module differs from that build in
 # a way the loader rejects, so every module fails with "disagrees about
@@ -352,6 +406,10 @@ grep -q '^CONFIG_LOCALVERSION_AUTO=y' "${OUT_DIR}/.config" || \
 # KernelSU tree. Keep the short hash but never report dirty.
 if [ -f scripts/setlocalversion ] && ! grep -q 'LOCALVERSION_NO_DIRTY' scripts/setlocalversion; then
     sed -i 's|printf .%s. -dirty|: # LOCALVERSION_NO_DIRTY|' scripts/setlocalversion
+fi
+
+if [ "${KSU_BACKEND}" = "none" ]; then
+    cfg_set '# CONFIG_KSU is not set'
 fi
 
 echo "[*] olddefconfig"

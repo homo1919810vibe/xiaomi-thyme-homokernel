@@ -4,25 +4,45 @@ on:
   workflow_dispatch:
     inputs:
       target_os:
-        description: 构建目标
+        description: 构建目标（aosp=LineageOS 24，miui=HyperOS）
         required: true
         default: miui
         type: choice
         options:
           - miui
           - aosp
-      bootled:
-        description: 启用启动调试 LED
-        required: false
-        type: boolean
-        default: false
+      ksu:
+        description: root 后端（sukisunova / bakasu / none）
+        required: true
+        default: sukisunova
+        type: choice
+        options:
+          - sukisunova
+          - bakasu
+          - none
+      susfs:
+        description: 集成 SUSFS
+        required: true
+        default: 'true'
+        type: choice
+        options:
+          - 'true'
+          - 'false'
+      nomount:
+        description: 集成 NoMount 无挂载路径重定向
+        required: true
+        default: 'false'
+        type: choice
+        options:
+          - 'false'
+          - 'true'
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
-    name: 构建 thyme（${{ inputs.target_os }}）
+    name: 构建 thyme（${{ inputs.target_os }} / ${{ inputs.ksu }}）
     runs-on: ubuntu-22.04
     steps:
       - name: 检出本仓库
@@ -48,42 +68,70 @@ jobs:
           "$HOME/toolchain/bin/clang" --version
           "$HOME/toolchain/bin/ld.lld" --version
 
-      - name: 配置启动调试 LED
-        if: ${{ inputs.bootled }}
-        run: |
-          set -eu
-          test -f .github/dsh_bootled.c
-          mkdir -p drivers/dsh_bootled
-          cp .github/dsh_bootled.c drivers/dsh_bootled/dsh_bootled.c
-          printf '%s\n' \
-            'config DSH_BOOTLED' \
-            '  bool "Kernel-space LED heartbeat for boot debugging"' \
-            '  depends on LEDS_TRIGGERS' \
-            '  help' \
-            '    Blink an LED from a kernel thread for boot diagnostics.' \
-            > drivers/dsh_bootled/Kconfig
-          printf '%s\n' 'obj-$(CONFIG_DSH_BOOTLED) += dsh_bootled.o' \
-            > drivers/dsh_bootled/Makefile
-          grep -q 'dsh_bootled' drivers/Makefile || \
-            printf '\nobj-$(CONFIG_DSH_BOOTLED) += dsh_bootled/\n' >> drivers/Makefile
-          grep -q 'drivers/dsh_bootled/Kconfig' drivers/Kconfig || \
-            sed -i '/^endmenu/i source "drivers/dsh_bootled/Kconfig"' drivers/Kconfig
-
       - name: 构建内核
         env:
           USE_CCACHE: '1'
+          KSU: ${{ inputs.ksu }}
+          SUSFS: ${{ inputs.susfs }}
+          NOMOUNT: ${{ inputs.nomount }}
         run: |
           set -eu
           ./build_kernel.sh thyme "${{ inputs.target_os }}"
 
-      - name: 上传构建产物
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: homokernel-thyme-${{ inputs.target_os }}-${{ github.run_id }}
-          path: |
-            out_*/arch/arm64/boot/Image
-            out_*/arch/arm64/boot/dtb
-            out_*/.config
-          if-no-files-found: warn
-          compression-level: 0
+      - name: 组装 AK3 刷机包
+        run: |
+          set -eu
+          os="${{ inputs.target_os }}"
+          ksu="${{ inputs.ksu }}"
+          susfs="${{ inputs.susfs }}"
+          test "$os" = aosp || test "$os" = miui
+          case "$ksu" in
+            sukisunova) flavor="sukisunova" ;;
+            bakasu) flavor="bakasu" ;;
+            none) flavor="noksu" ;;
+            *) echo "unknown ksu: $ksu"; exit 1 ;;
+          esac
+          if [ "$ksu" = none ]; then
+            pkg="homokernel-thyme-${os}-${flavor}"
+          elif [ "$susfs" = true ]; then
+            pkg="homokernel-thyme-${os}-${flavor}-susfs"
+          else
+            pkg="homokernel-thyme-${os}-${flavor}-nosusfs"
+          fi
+          if [ "${{ inputs.nomount }}" = true ]; then
+            pkg="${pkg}-nomount"
+          fi
+          pkg="${pkg}-ak3.zip"
+          echo "AK3_PKG=${pkg}" >> "$GITHUB_ENV"
+          echo "AK3_FLAVOR=${flavor}" >> "$GITHUB_ENV"
+
+          img="out_${os}/arch/arm64/boot/Image"
+          test -f "$img" || { echo "missing kernel Image"; exit 1; }
+          test -f "packaging/ak3/dtb.img" || { echo "missing packaged dtb"; exit 1; }
+          test -f "packaging/ak3/dtbo.img" || { echo "missing packaged dtbo"; exit 1; }
+          # Always use the verified multi-dtb image. A single kona-v2.1.dtb
+          # produced by the build lacks the variant selection the bootloader
+          # needs on this device.
+          echo "kernel image: $img"
+          rm -rf "out_ak3_${os}"
+          cp -a packaging/ak3 "out_ak3_${os}"
+          cp "$img" "out_ak3_${os}/Image"
+          printf '%s\n' "${os}" > "out_ak3_${os}/target_os"
+          python3 -c "import os,sys,zipfile;root=sys.argv[1];out=sys.argv[2];z=zipfile.ZipFile(out,'w',zipfile.ZIP_DEFLATED);[z.write(os.path.join(b,n),os.path.relpath(os.path.join(b,n),root)) for b,d,fs in os.walk(root) for n in sorted(fs)];z.close();print('wrote',out,os.path.getsize(out))" \
+            "out_ak3_${os}" "${pkg}"
+
+      - name: 发布 AK3 刷机包
+        run: |
+          set -eu
+          pkg="${AK3_PKG}"
+          test -f "$pkg" || { echo "missing $pkg"; exit 1; }
+
+          tag="build-${{ inputs.target_os }}-${AK3_FLAVOR}-${{ github.run_id }}"
+          title="thyme ${{ inputs.target_os }} ${AK3_FLAVOR} $(date -u +%Y%m%d-%H%M)"
+
+          gh release create "$tag" "$pkg#${pkg}" \
+            --title "$title" \
+            --notes "thyme homokernel, target_os=${{ inputs.target_os }}, ksu=${{ inputs.ksu }}, susfs=${{ inputs.susfs }}, nomount=${{ inputs.nomount }}, commit ${GITHUB_SHA::9}." \
+            --prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
