@@ -1,3 +1,10 @@
+config MI_MEM_ENGINE
+	bool "MI_MEM_ENGINE tracing mem alloc"
+	depends on MIHW
+	default n
+	help
+	  Xiaomi unfair memory allocation engine and its procfs interface.
+
 config MILLET_CGROUP
 	tristate "frozen framework cgroup"
 	depends on MIHW

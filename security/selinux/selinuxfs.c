@@ -32,6 +32,16 @@
 #include <linux/uaccess.h>
 #include <linux/kobject.h>
 #include <linux/ctype.h>
+#include <linux/cred.h>
+#include <linux/jump_label.h>
+
+#if defined(CONFIG_KSU_SUSFS) && !defined(CONFIG_HOMOKERNEL_KSU_BAKASU)
+/* SukiSU selinux_hide: hide policy changes from app UIDs. */
+extern struct page *fake_status;
+extern bool ksu_selinux_hide_running;
+extern void initialize_fake_status(void);
+extern struct static_key_false fake_status_initialize_key;
+#endif
 
 /* selinuxfs pseudo filesystem for exporting the security policy API.
    Based on the proc code and the fs/nfsd/nfsctl.c code. */
@@ -223,10 +233,28 @@ static int sel_open_handle_status(struct inode *inode, struct file *filp)
 	struct selinux_fs_info *fsi = file_inode(filp)->i_sb->s_fs_info;
 	struct page    *status = selinux_kernel_status_page(fsi->state);
 
+#if defined(CONFIG_KSU_SUSFS) && !defined(CONFIG_HOMOKERNEL_KSU_BAKASU)
+	if (likely(current_uid().val >= 10000 && ksu_selinux_hide_running)) {
+		void *data = fake_status;
+
+		if (data) {
+			filp->private_data = data;
+			return 0;
+		}
+	}
+#endif
+
 	if (!status)
 		return -ENOMEM;
 
 	filp->private_data = status;
+
+#if defined(CONFIG_KSU_SUSFS) && !defined(CONFIG_HOMOKERNEL_KSU_BAKASU)
+	if (static_branch_unlikely(&fake_status_initialize_key)) {
+		if (!fake_status)
+			initialize_fake_status();
+	}
+#endif
 
 	return 0;
 }

@@ -586,8 +586,23 @@ ssize_t ksys_read(unsigned int fd, char __user *buf, size_t count)
 	return ret;
 }
 
+#ifdef CONFIG_KSU_SUSFS
+#ifdef CONFIG_HOMOKERNEL_KSU_BAKASU
+extern int ksu_handle_sys_read(unsigned int fd, char __user **buf_ptr,
+			      size_t *count_ptr);
+#else
+extern void ksu_handle_sys_read(unsigned int fd);
+#endif
+#endif
 SYSCALL_DEFINE3(read, unsigned int, fd, char __user *, buf, size_t, count)
 {
+#ifdef CONFIG_KSU_SUSFS
+#ifdef CONFIG_HOMOKERNEL_KSU_BAKASU
+	ksu_handle_sys_read(fd, &buf, &count);
+#else
+	ksu_handle_sys_read(fd);
+#endif
+#endif
 	return ksys_read(fd, buf, count);
 }
 

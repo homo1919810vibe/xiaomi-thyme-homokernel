@@ -1,3 +1,12 @@
+config HOMOKERNEL_KSU_BAKASU
+	bool "Build the KernelSU hooks against the BakaSU ABI"
+	default n
+	help
+	  Selected by the build script when the KernelSU backend is BakaSU
+	  rather than SukiSU Nova.  The two frameworks share almost the whole
+	  hook ABI, but BakaSU's ksu_handle_sys_read() additionally receives
+	  the user buffer and length pointers.
+
 config DEFCONFIG_LIST
 	string
 	depends on !UML

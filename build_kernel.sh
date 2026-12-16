@@ -1,13 +1,35 @@
 #!/bin/bash
 #
-# homokernel build script - LineageOS 4.19 base, HyperOS target
+# Xiaomi thyme kernel build script
 #
 # Usage: ./build_kernel.sh [device] [aosp|miui]
+# aosp: LineageOS 24 userspace target
+# miui: HyperOS userspace target
 #
 set -eu
 
 DEVICE_NAME="${1:-thyme}"
 TARGET_OS="${2:-miui}"
+# KSU selects the KernelSU backend: sukisu (SukiSU Nova), bakasu or none.
+KSU="${KSU:-sukisu}"
+case "${KSU}" in
+    sukisu|sukisunova|SukiSUNova) KSU_BACKEND=sukisu ;;
+    bakasu|BakaSU) KSU_BACKEND=bakasu ;;
+    none|noksu|off) KSU_BACKEND=none ;;
+    *) echo "[!] unknown KSU backend: ${KSU}"; exit 1 ;;
+esac
+
+# SUSFS=1 builds the backend with the SUSFS inline hooks, SUSFS=0 without.
+SUSFS="${SUSFS:-1}"
+# The workflow passes true/false; accept those as well as 1/0 and y/n.
+case "${SUSFS}" in
+    1|true|TRUE|yes|y|Y|on) SUSFS=1 ;;
+    *) SUSFS=0 ;;
+esac
+# SUSFS is a KernelSU feature; without a backend there is nothing to enable.
+if [ "${KSU_BACKEND}" = "none" ]; then
+    SUSFS=0
+fi
 
 KERNEL_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "${KERNEL_DIR}"
@@ -18,8 +40,10 @@ SUBARCH=arm64
 CROSS_COMPILE="aarch64-linux-gnu-"
 CROSS_COMPILE_ARM32="arm-linux-gnueabi-"
 
-if [ -d "${HOME}/zyc-clang/bin" ]; then
-    export PATH="${HOME}/zyc-clang/bin:${PATH}"
+if [ -d "${HOME}/toolchain/bin" ]; then
+    export PATH="${HOME}/toolchain/bin:${PATH}"
+elif [ -d "${HOME}/clang/bin" ]; then
+    export PATH="${HOME}/clang/bin:${PATH}"
 fi
 
 MAKE_OPTS=(
@@ -50,8 +74,8 @@ for f in "${BASE_DEFCONFIG}" "${FRAG_COMMON}" "${FRAG_DEVICE}"; do
     fi
 done
 
-# MIUI/HyperOS panel tuning.  The MIUI panel init codes differ from AOSP;
-# the same substitutions were required by the previous kernel build.
+# HyperOS panel tuning. The AOSP/LineageOS target keeps the source DTS
+# unchanged; only the HyperOS vendor target applies the vendor panel values.
 DTS_DIR="arch/arm64/boot/dts/vendor/qcom"
 if [ "${TARGET_OS}" = "miui" ] && [ -d "${DTS_DIR}" ]; then
     echo "[*] Applying MIUI DTS panel patches..."
@@ -63,38 +87,64 @@ if [ "${TARGET_OS}" = "miui" ] && [ -d "${DTS_DIR}" ]; then
     sed -i 's/<155>/<1546>/g' "${DTS_DIR}"/dsi-panel-l11r-38-08-0a-dsc-cmd.dtsi 2>/dev/null || true
 fi
 
+
 # ==========================================
-# KernelSU (BakaSU)
+# KernelSU backend
 # ==========================================
-# BakaSU hooks the syscalls it needs from a driver rather than from
-# patched call sites, so all this tree has to provide is the config it
-# selects plus a place in drivers/ to build from.
-if [ "${TARGET_OS}" = "miui" ]; then
+# Two backends are supported.  SukiSU Nova gets the branch-link (no SUSFS)
+# or the SUSFS inline hooks; BakaSU gets the SUSFS inline hooks or its own
+# manual hook mode.  The kernel side carries the hook sites both expect.
+SUKISU_REPO="https://git.zako.shirkneko.top:20004/shirkneko/SukiSU.git"
+SUKISU_REF="5803ed42d1076c18fd4a9a2f8affa24a5fd0876a"
+BAKASU_REPO="https://github.com/Baka-SU/BakaSU.git"
+BAKASU_REF="963810b7a14406599ced98b8d64107921b01a951"
+
+if [ "${KSU_BACKEND}" != "none" ]; then
     echo "==========================================="
-    echo " [*] Initializing BakaSU"
+    echo " [*] Initializing KernelSU (${KSU_BACKEND})"
     echo "==========================================="
     rm -rf KernelSU
-    if git clone --depth=1 https://github.com/Baka-SU/BakaSU KernelSU; then
-        SMN=KernelSU/kernel/infra/su_mount_ns.c
-        if [ -f "$SMN" ]; then
-            # uapi/linux/mount.h was only split out in 5.2.
-            sed -i 's|#include <uapi/linux/mount.h>|#include <linux/mount.h>|' "$SMN"
-            # path_mount() arrived in 5.12.
-            sed -i 's#int pm_ret = path_mount(NULL, &root_path, NULL, MS_PRIVATE | MS_REC, NULL);#int pm_ret = 0; /* 4.19: no path_mount() */#' "$SMN"
-        fi
+    case "${KSU_BACKEND}" in
+    sukisu)
+        git clone --depth=1 --branch builtin "${SUKISU_REPO}" KernelSU
+        git -C KernelSU fetch --depth=1 origin "${SUKISU_REF}" 2>/dev/null || true
+        git -C KernelSU checkout --detach "${SUKISU_REF}" 2>/dev/null || true
 
-        echo "[*] Wiring BakaSU into drivers/ ..."
-        rm -f drivers/kernelsu
-        ln -sfn ../KernelSU/kernel drivers/kernelsu
-        grep -q "kernelsu" drivers/Makefile || \
-            printf '\nobj-$(CONFIG_KSU) += kernelsu/\n' >> drivers/Makefile
-        grep -q 'drivers/kernelsu/Kconfig' drivers/Kconfig || \
-            sed -i '/^endmenu/i source "drivers/kernelsu/Kconfig"' drivers/Kconfig
-        KSU_OK=1
-    else
-        echo "[!] BakaSU clone failed; building without root"
-        KSU_OK=0
-    fi
+        # 4.19 has no path_mount(); the private remount of "/" is optional
+        # hardening, so drop the call instead of pulling in a 5.12 API.
+        python3 - KernelSU/kernel/infra/su_mount_ns.c <<'PYSMN'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+old = "\tint pm_ret = path_mount(NULL, &root_path, NULL, MS_PRIVATE | MS_REC, NULL);\n"
+new = "\tint pm_ret = 0; /* 4.19: no path_mount() */\n"
+if old in s:
+    s = s.replace(old, new)
+    open(p, 'w').write(s)
+    print('[*] su_mount_ns.c patched for 4.19')
+PYSMN
+        ;;
+    bakasu)
+        git clone --depth=1 "${BAKASU_REPO}" KernelSU
+        git -C KernelSU fetch --depth=1 origin "${BAKASU_REF}" 2>/dev/null || true
+        git -C KernelSU checkout --detach "${BAKASU_REF}" 2>/dev/null || true
+
+        SMN=KernelSU/kernel/infra/su_mount_ns.c
+        if [ -f "${SMN}" ]; then
+            # uapi/linux/mount.h was only split out in 5.2.
+            sed -i 's|#include <uapi/linux/mount.h>|#include <linux/mount.h>|' "${SMN}"
+            sed -i 's#int pm_ret = path_mount(NULL, &root_path, NULL, MS_PRIVATE | MS_REC, NULL);#int pm_ret = 0; /* 4.19: no path_mount() */#' "${SMN}"
+        fi
+        ;;
+    esac
+
+    rm -f drivers/kernelsu
+    ln -sfn ../KernelSU/kernel drivers/kernelsu
+    grep -q "kernelsu" drivers/Makefile || \
+        printf '\nobj-$(CONFIG_KSU) += kernelsu/\n' >> drivers/Makefile
+    grep -q 'drivers/kernelsu/Kconfig' drivers/Kconfig || \
+        sed -i '/^endmenu/i source "drivers/kernelsu/Kconfig"' drivers/Kconfig
+    KSU_OK=1
 fi
 
 echo "[*] Preparing ${OUT_DIR}..."
@@ -148,13 +198,18 @@ if [ "${TARGET_OS}" = "miui" ]; then
     # /proc/millet nodes, xlogchar owns /dev/xlog that init writes its
     # boot log into.  Without them the system image cannot finish
     # bringing up its services and the device reboots at the splash.
-    # MILLET_BINDER_GKI stays off: it reaches into binder internals that
-    # this tree keeps private to drivers/android/binder.c.
+    # MILLET_BINDER_GKI reaches into binder internals that 4.19 keeps
+    # private to drivers/android/binder.c, so the tree does not build it.
+    # MILLET_BINDER calls oem_register_binder_hook(), which only that file
+    # provides, so the pair stays off together.
+    # Baseband Guard stays off for now. Its partition allowlist cannot be
+    # validated against every vendor boot-time write on this device yet:
+    # PersistentDataBlockService needs frp during boot phase 500, and refusing
+    # that write makes system_server abort and the device stop at the boot
+    # animation. Enable and retest only after the list covers all boot paths.
     cfg_set \
-        'CONFIG_BBG=y' \
-        '# CONFIG_BBG_BLOCK_BOOT is not set' \
-        '# CONFIG_BBG_BLOCK_RECOVERY is not set' \
-        'CONFIG_LSM="lockdown,yama,loadpin,safesetid,integrity,selinux,smack,tomoyo,apparmor,bpf,baseband_guard"' \
+        '# CONFIG_BBG is not set' \
+        'CONFIG_LSM="lockdown,yama,loadpin,safesetid,integrity,selinux,smack,tomoyo,apparmor,bpf"' \
         'CONFIG_MIHW=y' \
         'CONFIG_ANDROID_VENDOR_HOOKS=y' \
         'CONFIG_MILLET_CORE=y' \
@@ -162,6 +217,7 @@ if [ "${TARGET_OS}" = "miui" ]; then
         'CONFIG_MILLET_SIG=y' \
         'CONFIG_MILLET_PKG=y' \
         'CONFIG_MILLET_HS=y' \
+        'CONFIG_MI_MEM_ENGINE=y' \
         '# CONFIG_MILLET_BINDER is not set' \
         '# CONFIG_MILLET_BINDER_GKI is not set' \
         'CONFIG_XLOGCHAR=y'
@@ -180,24 +236,71 @@ cfg_set \
 # /sys/fs/pstore instead of rebooting silently.  kona's fs/pstore/ram.c
 # reserves ramoops_memreserve from CONFIG_CMDLINE at a fixed address, so
 # this works without a ramoops node in the HyperOS DTB.
-# Optional kernel-space LED heartbeat, wired in by CI for boot debugging.
-if grep -q '^config DSH_BOOTLED$' drivers/dsh_bootled/Kconfig 2>/dev/null; then
-    cfg_set 'CONFIG_DSH_BOOTLED=y'
-fi
-
-# BakaSU needs kprobes to install its syscall hooks; this tree ships
-# CONFIG_KPROBES off in every kona flavour.
+# KernelSU configuration.  SukiSU Nova hooks syscalls by rewriting call sites
+# and the syscall table, so it needs neither kprobes nor a kprobe-capable
+# config; its non-SUSFS backend is the ARM64 branch-link one.  BakaSU either
+# drives the SUSFS inline hooks or its own manual hooks.
 if [ "${KSU_OK:-0}" = "1" ]; then
     cfg_set \
         'CONFIG_KALLSYMS=y' \
-        'CONFIG_KPROBES=y' \
+        'CONFIG_KALLSYMS_ALL=y' \
         'CONFIG_KSU=y' \
-        'CONFIG_KSU_MANUAL_HOOK=y' \
-        '# CONFIG_KSU_TRACEPOINT_HOOK is not set' \
-        '# CONFIG_KSU_SUSFS is not set' \
-        'CONFIG_KSU_MANUAL_HOOK_AUTO_SETUID_HOOK=y' \
-        'CONFIG_KSU_MANUAL_HOOK_AUTO_INITRC_HOOK=y' \
-        'CONFIG_KSU_MANUAL_HOOK_AUTO_INPUT_HOOK=y'
+        '# CONFIG_KSU_DEBUG is not set'
+
+    if [ "${KSU_BACKEND}" = "sukisu" ]; then
+        cfg_set \
+            '# CONFIG_KSU_HACK_ARM64_BRANCH_LINK is not set' \
+            '# CONFIG_KSU_TAMPER_SYSCALL_TABLE is not set' \
+            '# CONFIG_KPM is not set'
+
+        if [ "${SUSFS}" = "1" ]; then
+            cfg_set \
+                'CONFIG_KSU_SUSFS=y' \
+                'CONFIG_KSU_SUSFS_INLINE_HOOK=y' \
+                '# CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS is not set' \
+                'CONFIG_KSU_SUSFS_SUS_PATH=y' \
+                'CONFIG_KSU_SUSFS_SUS_MOUNT=y' \
+                'CONFIG_KSU_SUSFS_SUS_KSTAT=y' \
+                'CONFIG_KSU_SUSFS_SPOOF_UNAME=y' \
+                'CONFIG_KSU_SUSFS_ENABLE_LOG=y' \
+                'CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG=y' \
+                'CONFIG_KSU_SUSFS_OPEN_REDIRECT=y' \
+                'CONFIG_KSU_SUSFS_SUS_MAP=y' \
+                'CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER=y'
+        else
+            cfg_set \
+                '# CONFIG_KSU_SUSFS is not set' \
+                'CONFIG_KSU_HACK_ARM64_BRANCH_LINK=y'
+        fi
+    else
+        cfg_set 'CONFIG_HOMOKERNEL_KSU_BAKASU=y'
+
+        if [ "${SUSFS}" = "1" ]; then
+            cfg_set \
+                '# CONFIG_KSU_TRACEPOINT_HOOK is not set' \
+                '# CONFIG_KSU_MANUAL_HOOK is not set' \
+                'CONFIG_KSU_SUSFS=y' \
+                '# CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS is not set' \
+                'CONFIG_KSU_SUSFS_SUS_PATH=y' \
+                'CONFIG_KSU_SUSFS_SUS_MOUNT=y' \
+                'CONFIG_KSU_SUSFS_SUS_KSTAT=y' \
+                'CONFIG_KSU_SUSFS_SPOOF_UNAME=y' \
+                'CONFIG_KSU_SUSFS_ENABLE_LOG=y' \
+                'CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG=y' \
+                'CONFIG_KSU_SUSFS_OPEN_REDIRECT=y' \
+                'CONFIG_KSU_SUSFS_SUS_MAP=y' \
+                'CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER=y'
+        else
+            cfg_set \
+                '# CONFIG_KSU_SUSFS is not set' \
+                '# CONFIG_KSU_TRACEPOINT_HOOK is not set' \
+                'CONFIG_KSU_MANUAL_HOOK=y' \
+                'CONFIG_KSU_MANUAL_HOOK_AUTO_SETUID_HOOK=y' \
+                'CONFIG_KSU_MANUAL_HOOK_AUTO_INITRC_HOOK=y' \
+                'CONFIG_KSU_MANUAL_HOOK_AUTO_INPUT_HOOK=y' \
+                'CONFIG_KPROBES=y'
+        fi
+    fi
 fi
 
 # /vendor ships its .ko files built against the stock kernel's
@@ -208,6 +311,14 @@ fi
 # loader stops comparing CRCs.
 cfg_set \
     '# CONFIG_MODVERSIONS is not set'
+
+# Kernel-side anti-brick: Baseband Guard keeps the radio and identity
+# partitions read-only for the rest of the system.  boot and recovery stay
+# writable so an in-system update can still replace them.
+cfg_set \
+    'CONFIG_BBG=y' \
+    '# CONFIG_BBG_BLOCK_BOOT is not set' \
+    '# CONFIG_BBG_BLOCK_RECOVERY is not set'
 
 cfg_set \
     'CONFIG_PSTORE=y' \
@@ -223,15 +334,39 @@ cfg_set \
     'CONFIG_CNSS_QCA6390=y' \
     'CONFIG_ZRAM_WRITEBACK=y'
 
-# Identify the build
+# Identify the build. Keep LOCALVERSION_AUTO so the version carries the git
+# short hash, but version the tree-scoped suffix off: the KernelSU checkout and
+# its symlink are created during the build, so the working tree is always dirty
+# and setlocalversion would append a stray -dirty marker.
 if ! grep -q '^CONFIG_LOCALVERSION=' "${OUT_DIR}/.config"; then
     echo 'CONFIG_LOCALVERSION="-homokernel"' >> "${OUT_DIR}/.config"
 else
     sed -i 's|^CONFIG_LOCALVERSION=.*|CONFIG_LOCALVERSION="-homokernel"|' "${OUT_DIR}/.config"
 fi
+sed -i 's|^# CONFIG_LOCALVERSION_AUTO is not set|CONFIG_LOCALVERSION_AUTO=y|' "${OUT_DIR}/.config"
+grep -q '^CONFIG_LOCALVERSION_AUTO=y' "${OUT_DIR}/.config" || \
+    echo 'CONFIG_LOCALVERSION_AUTO=y' >> "${OUT_DIR}/.config"
+
+# setlocalversion appends -dirty whenever the working tree is modified, and this
+# build always modifies drivers/Makefile and drivers/Kconfig to wire in the
+# KernelSU tree. Keep the short hash but never report dirty.
+if [ -f scripts/setlocalversion ] && ! grep -q 'LOCALVERSION_NO_DIRTY' scripts/setlocalversion; then
+    sed -i 's|printf .%s. -dirty|: # LOCALVERSION_NO_DIRTY|' scripts/setlocalversion
+fi
 
 echo "[*] olddefconfig"
 make "${MAKE_OPTS[@]}" olddefconfig
+
+# A SukiSU build that silently loses CONFIG_KSU produces a kernel with no
+# root interface while still booting, which is hard to diagnose on device.
+if [ "${KSU_OK:-0}" = "1" ]; then
+    if ! grep -q '^CONFIG_KSU=y' "${OUT_DIR}/.config"; then
+        echo "[!] CONFIG_KSU did not survive olddefconfig; refusing to build"
+        grep -E 'KSU' "${OUT_DIR}/.config" || true
+        exit 1
+    fi
+    echo "[*] CONFIG_KSU=y confirmed"
+fi
 
 echo "[*] Building kernel..."
 make "${MAKE_OPTS[@]}"

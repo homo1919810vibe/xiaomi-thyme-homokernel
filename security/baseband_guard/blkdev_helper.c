@@ -39,7 +39,24 @@ static bool partition_name_matches(const char *partition_name,
 	       !memcmp(partition_name + base_len, suffix, suffix_len);
 }
 
-static bool partition_name_in_allowlist(const char *name, size_t max_len)
+static bool partition_name_has_prefix(const char *name, size_t max_len,
+				      const char *prefix)
+{
+	size_t name_len;
+	size_t prefix_len;
+
+	if (!name || !max_len || !prefix)
+		return false;
+
+	name_len = strnlen(name, max_len);
+	prefix_len = strlen(prefix);
+	if (!name_len || name_len == max_len || name_len < prefix_len)
+		return false;
+
+	return !memcmp(name, prefix, prefix_len);
+}
+
+static bool partition_name_in_blacklist(const char *name, size_t max_len)
 {
 	const char *slot_suffix = slot_suffix_from_cmdline();
 	size_t name_len;
@@ -52,33 +69,33 @@ static bool partition_name_in_allowlist(const char *name, size_t max_len)
 	if (!name_len || name_len == max_len)
 		return false;
 
-	for (i = 0; i < allowlist_cnt; i++) {
-		const char *allowed = allowlist_names[i];
-		size_t allowed_len;
+	for (i = 0; i < blacklist_cnt; i++) {
+		const char *protected = blacklist_names[i];
+		size_t protected_len;
 
-		if (!allowed)
+		if (!protected)
 			continue;
 
-		allowed_len = strlen(allowed);
+		protected_len = strlen(protected);
 
-		if (name_len == allowed_len &&
-		    !memcmp(name, allowed, name_len))
+		if (name_len == protected_len &&
+		    !memcmp(name, protected, name_len))
 			return true;
 
 		if (slot_suffix) {
 			if (partition_name_matches(name, name_len,
-						   allowed, slot_suffix))
+						   protected, slot_suffix))
 				return true;
 
 			continue;
 		}
 
 		if (partition_name_matches(name, name_len,
-					   allowed, "_a"))
+					   protected, "_a"))
 			return true;
 
 		if (partition_name_matches(name, name_len,
-					   allowed, "_b"))
+					   protected, "_b"))
 			return true;
 	}
 
@@ -95,11 +112,43 @@ static bool partition_name_in_allowlist(const char *name, size_t max_len)
  *   -> bd_meta_info
  *   -> volname
  */
-bool is_allowed_partition_dev_resolve(dev_t dev)
+bool is_protected_partition_dev_resolve(dev_t dev, bool *recognized)
 {
 	struct block_device *bdev;
 	const struct partition_meta_info *info;
-	bool allowed = false;
+	bool protected = false;
+
+	if (recognized)
+		*recognized = false;
+	if (!dev)
+		return false;
+
+#if LINUX_VERSION_CODE < KERNEL_VERSION(6,15,0)
+	bdev = blkdev_get_no_open(dev);
+#else
+	bdev = blkdev_get_no_open(dev, true);
+#endif
+	if (IS_ERR_OR_NULL(bdev))
+		return false;
+
+	info = READ_ONCE(bdev->bd_meta_info);
+	if (info) {
+		if (recognized)
+			*recognized = true;
+		protected = partition_name_in_blacklist(
+			(const char *)info->volname,
+			sizeof(info->volname));
+	}
+
+	blkdev_put_no_open(bdev);
+	return protected;
+}
+
+bool is_modem_partition_dev_resolve(dev_t dev)
+{
+	struct block_device *bdev;
+	const struct partition_meta_info *info;
+	bool modem = false;
 
 	if (!dev)
 		return false;
@@ -114,13 +163,16 @@ bool is_allowed_partition_dev_resolve(dev_t dev)
 
 	info = READ_ONCE(bdev->bd_meta_info);
 	if (info) {
-		allowed = partition_name_in_allowlist(
+		modem = partition_name_has_prefix(
 			(const char *)info->volname,
-			sizeof(info->volname));
+			sizeof(info->volname), "mdm") ||
+			partition_name_has_prefix(
+			(const char *)info->volname,
+			sizeof(info->volname), "modem");
 	}
 
 	blkdev_put_no_open(bdev);
-	return allowed;
+	return modem;
 }
 
 #else
@@ -135,12 +187,53 @@ bool is_allowed_partition_dev_resolve(dev_t dev)
  *   -> info
  *   -> volname
  */
-bool is_allowed_partition_dev_resolve(dev_t dev)
+bool is_protected_partition_dev_resolve(dev_t dev, bool *recognized)
 {
 	struct gendisk *disk;
 	struct hd_struct *part;
 	const struct partition_meta_info *info;
-	bool allowed = false;
+	bool protected = false;
+	int partno = 0;
+
+	if (recognized)
+		*recognized = false;
+	if (!dev)
+		return false;
+
+	disk = get_gendisk(dev, &partno);
+	if (!disk)
+		return false;
+
+	if (partno <= 0)
+		goto out_put_disk;
+
+	part = disk_get_part(disk, partno);
+	if (!part)
+		goto out_put_disk;
+
+	info = READ_ONCE(part->info);
+	if (info) {
+		if (recognized)
+			*recognized = true;
+		protected = partition_name_in_blacklist(
+			(const char *)info->volname,
+			sizeof(info->volname));
+	}
+
+	disk_put_part(part);
+
+out_put_disk:
+	put_disk(disk);
+	return protected;
+}
+
+
+bool is_modem_partition_dev_resolve(dev_t dev)
+{
+	struct gendisk *disk;
+	struct hd_struct *part;
+	const struct partition_meta_info *info;
+	bool modem = false;
 	int partno = 0;
 
 	if (!dev)
@@ -159,16 +252,19 @@ bool is_allowed_partition_dev_resolve(dev_t dev)
 
 	info = READ_ONCE(part->info);
 	if (info) {
-		allowed = partition_name_in_allowlist(
+		modem = partition_name_has_prefix(
 			(const char *)info->volname,
-			sizeof(info->volname));
+			sizeof(info->volname), "mdm") ||
+			partition_name_has_prefix(
+			(const char *)info->volname,
+			sizeof(info->volname), "modem");
 	}
 
 	disk_put_part(part);
 
 out_put_disk:
 	put_disk(disk);
-	return allowed;
+	return modem;
 }
 
 #endif

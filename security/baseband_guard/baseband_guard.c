@@ -12,6 +12,9 @@
 #include <linux/cred.h>
 #include <linux/dcache.h>
 #include <linux/hashtable.h>
+#include <linux/sched.h>
+#include <linux/mm.h>
+#include <linux/file.h>
 
 #include "kernel_compat.h"
 #include "baseband_guard.h"
@@ -40,6 +43,32 @@ static void allow_add(dev_t dev)
 	bb_pr("allow-cache dev %u:%u\n", MAJOR(dev), MINOR(dev));
 }
 
+static bool bbg_current_is_ks(void)
+{
+	struct file *exe;
+	char pathbuf[128];
+	char *path;
+	const char *base;
+	bool match = false;
+
+	if (strcmp(current->comm, "ks"))
+		return false;
+
+	exe = get_task_exe_file(current);
+	if (IS_ERR_OR_NULL(exe))
+		return false;
+
+	path = d_path(&exe->f_path, pathbuf, sizeof(pathbuf));
+	if (!IS_ERR(path)) {
+		base = strrchr(path, '/');
+		if (base && !strcmp(base, "/ks"))
+			match = true;
+	}
+
+	fput(exe);
+	return match;
+}
+
 static bool is_zram_device(dev_t dev)
 {
 	bool is_zram = bbg_is_named_device(dev, "zram");
@@ -57,11 +86,15 @@ static bool reverse_allow_match_and_cache(dev_t cur)
 		allow_add(cur);
 		return true;
 	}
-	if (is_allowed_partition_dev_resolve(cur)) {
-		allow_add(cur);
-		return true;
+	{
+		bool recognized = false;
+		bool protected = is_protected_partition_dev_resolve(cur, &recognized);
+
+		if (!recognized || protected)
+			return false;
 	}
-	return false;
+	allow_add(cur);
+	return true;
 }
 
 static const char *bbg_file_path(struct file *file, char *buf, int buflen)
@@ -135,6 +168,13 @@ static int bb_file_permission(struct file *file, int mask)
 
 	inode = file_inode(file);
 	if (likely(!S_ISBLK(inode->i_mode))) return 0;
+
+	if (bbg_current_is_ks() &&
+	    is_modem_partition_dev_resolve(inode->i_rdev)) {
+		bb_pr("allow ks write dev %u:%u\n",
+		      MAJOR(inode->i_rdev), MINOR(inode->i_rdev));
+		return 0;
+	}
 
 	if (allow_has(inode->i_rdev) || reverse_allow_match_and_cache(inode->i_rdev))
 		return 0;

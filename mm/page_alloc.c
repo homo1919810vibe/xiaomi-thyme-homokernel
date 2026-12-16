@@ -102,6 +102,11 @@ int _node_numa_mem_[MAX_NUMNODES];
 DEFINE_MUTEX(pcpu_drain_mutex);
 DEFINE_PER_CPU(struct work_struct, pcpu_drain);
 
+#ifdef CONFIG_MI_MEM_ENGINE
+extern void mi_set_page_watermark_boost(unsigned int alloc_flags,
+					unsigned long *page_wmark);
+#endif
+
 #ifdef CONFIG_GCC_PLUGIN_LATENT_ENTROPY
 volatile unsigned long latent_entropy __latent_entropy;
 EXPORT_SYMBOL(latent_entropy);
@@ -3701,6 +3706,9 @@ retry:
 		}
 
 		mark = wmark_pages(zone, alloc_flags & ALLOC_WMARK_MASK);
+#ifdef CONFIG_MI_MEM_ENGINE
+		mi_set_page_watermark_boost(alloc_flags, &mark);
+#endif
 		/*
 		 * Allow high, atomic, harder order-0 allocation requests
 		 * to skip the ->watermark_boost for min watermark check.
