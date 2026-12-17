@@ -53,6 +53,28 @@ ARCH=arm64
 SUBARCH=arm64
 CROSS_COMPILE="aarch64-linux-gnu-"
 CROSS_COMPILE_ARM32="arm-linux-gnueabi-"
+JOBS="${JOBS:-$(nproc)}"
+CC_COMPILER="clang"
+HOSTCC_COMPILER="clang"
+
+# Reuse compiled objects between Actions runs.  The compiler is downloaded
+# fresh on every runner, so its mtime cannot be part of the cache key; use the
+# fixed toolchain version instead.
+if [ "${USE_CCACHE:-0}" = "1" ]; then
+    if ! command -v ccache >/dev/null 2>&1; then
+        echo "[!] USE_CCACHE=1 but ccache was not found; building without it"
+    else
+        export CCACHE_DIR="${CCACHE_DIR:-${HOME}/.cache/ccache}"
+        export CCACHE_MAXSIZE="${CCACHE_MAXSIZE:-2G}"
+        export CCACHE_COMPRESS="${CCACHE_COMPRESS:-true}"
+        export CCACHE_COMPILERCHECK="${CCACHE_COMPILERCHECK:-string:ZyC-Clang-16.0.6-20260807}"
+        export CCACHE_BASEDIR="${CCACHE_BASEDIR:-${KERNEL_DIR}}"
+        CC_COMPILER="ccache clang"
+        HOSTCC_COMPILER="ccache clang"
+        echo "[*] ccache enabled: $(ccache --version | head -n 1)"
+        echo "[*] ccache dir: ${CCACHE_DIR}"
+    fi
+fi
 
 if [ -d "${HOME}/toolchain/bin" ]; then
     export PATH="${HOME}/toolchain/bin:${PATH}"
@@ -61,20 +83,21 @@ elif [ -d "${HOME}/clang/bin" ]; then
 fi
 
 MAKE_OPTS=(
-    -j"$(nproc)"
+    -j"${JOBS}"
     O="${OUT_DIR}"
     ARCH="${ARCH}"
     SUBARCH="${SUBARCH}"
     LLVM=1
     LLVM_IAS=1
-    CC="clang"
-    HOSTCC="clang"
+    CC="${CC_COMPILER}"
+    HOSTCC="${HOSTCC_COMPILER}"
     CROSS_COMPILE="${CROSS_COMPILE}"
     CROSS_COMPILE_ARM32="${CROSS_COMPILE_ARM32}"
 )
 
 echo "==========================================="
 echo " Building ${DEVICE_NAME} for ${TARGET_OS}"
+echo " Parallel jobs: ${JOBS}"
 echo "==========================================="
 
 BASE_DEFCONFIG="arch/${ARCH}/configs/vendor/kona-perf_defconfig"
@@ -436,6 +459,10 @@ fi
 
 echo "[*] Building kernel..."
 make "${MAKE_OPTS[@]}"
+
+if [ "${USE_CCACHE:-0}" = "1" ] && command -v ccache >/dev/null 2>&1; then
+    ccache --show-stats
+fi
 
 echo "[+] Done."
 ls -l "${OUT_DIR}/arch/arm64/boot/Image" "${OUT_DIR}/arch/arm64/boot/dtb" 2>/dev/null || true

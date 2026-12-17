@@ -73,8 +73,21 @@ jobs:
           test -x "$HOME/toolchain/bin/ld.lld"
           command -v make
           command -v python3
+          if ! command -v ccache >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y ccache
+          fi
           "$HOME/toolchain/bin/clang" --version
           "$HOME/toolchain/bin/ld.lld" --version
+          ccache --version | head -n 1
+
+      - name: 恢复 ccache 编译缓存
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: ccache-${{ runner.os }}-${{ inputs.target_os }}-${{ github.run_id }}
+          restore-keys: |
+            ccache-${{ runner.os }}-${{ inputs.target_os }}-
 
       - name: 构建内核
         env:
