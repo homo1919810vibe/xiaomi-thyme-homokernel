@@ -9,12 +9,12 @@
 - 可选的内核级 root 方案：SukiSU Nova 或 BakaSU，两者任选其一。
 - 可选集成 SUSFS 2.4.0：可在构建时选择启用或关闭。
 - 可选集成 NoMount：在内核中启用无挂载的路径重定向子系统，可在构建时选择启用或关闭。
-- 内核级防格机保护：以 Baseband Guard 对受保护分区实施写入保护，阻止系统内对基带及身份信息相关分区的写入与破坏性块设备操作。
+- 可选的防格机保护：可在构建时启用或关闭 Baseband Guard；启用时对受保护分区实施写入保护，阻止系统内对基带及身份信息相关分区的写入与破坏性块设备操作。
 - 构建时亦可完全不启用任何 root 方案。
 
 ## 构建
 
-在 Actions 页面手动运行「构建 thyme 内核」工作流，依次选择目标系统、root 后端（`sukisunova`、`bakasu` 或 `none`）、是否启用 SUSFS 以及是否启用 NoMount。构建完成后，可直接刷入的 AK3 包会随对应的 Release 发布。
+在 Actions 页面手动运行「构建 thyme 内核」工作流，依次选择目标系统、root 后端（`sukisunova`、`bakasu` 或 `none`）、是否启用 SUSFS、是否启用 NoMount 以及是否启用防格机保护（Baseband Guard）。防格机保护默认开启，关闭时 AK3 包名会追加 `-nobbg`。构建完成后，可直接刷入的 AK3 包会随对应的 Release 发布。
 
 本地构建需使用 ZyC-Clang 16.0.6：
 
@@ -22,11 +22,12 @@
 KSU=sukisu SUSFS=1 bash build_kernel.sh thyme miui
 KSU=bakasu SUSFS=1 bash build_kernel.sh thyme miui
 KSU=sukisu SUSFS=1 NOMOUNT=1 bash build_kernel.sh thyme miui
+KSU=sukisu SUSFS=1 BBG=0 bash build_kernel.sh thyme miui
 ```
 
 ## 刷入
 
-在 Recovery 中刷入 `homokernel-thyme-<目标>-<后端>[-susfs][-nomount]-ak3.zip` 后重启。AnyKernel3 将依据 `ro.build.flavor` 自动选择对应镜像。
+在 Recovery 中刷入 `homokernel-thyme-<目标>-<后端>[-susfs][-nomount][-nobbg]-ak3.zip` 后重启。AnyKernel3 将依据 `ro.build.flavor` 自动选择对应镜像。
 
 ## 致谢
 

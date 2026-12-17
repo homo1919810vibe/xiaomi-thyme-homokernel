@@ -9,12 +9,12 @@ This repository provides a third-party custom kernel for the Xiaomi 10S (`thyme`
 - Optional kernel-level root: SukiSU Nova or BakaSU, choose either one.
 - Optional SUSFS 2.4.0 integration: may be enabled or disabled at build time.
 - Optional NoMount integration: enables the in-kernel mountless path redirection subsystem, and may be enabled or disabled at build time.
-- Kernel-level protection against bricking: Baseband Guard enforces write protection on protected partitions, preventing in-system writes to the baseband and identity partitions and destructive block-device operations on them.
+- Optional protection against bricking: Baseband Guard may be enabled or disabled at build time; when enabled, it enforces write protection on protected partitions, preventing in-system writes to the baseband and identity partitions and destructive block-device operations on them.
 - The kernel may also be built without any root solution.
 
 ## Build
 
-Run the `构建 thyme 内核` workflow manually from the Actions page, selecting the target OS, the root backend (`sukisunova`, `bakasu` or `none`), whether to enable SUSFS, and whether to enable NoMount. Once the build completes, the ready-to-flash AK3 package is published with the corresponding release.
+Run the `构建 thyme 内核` workflow manually from the Actions page, selecting the target OS, the root backend (`sukisunova`, `bakasu` or `none`), whether to enable SUSFS, whether to enable NoMount, and whether to enable anti-brick protection (Baseband Guard). Baseband Guard is enabled by default; when it is disabled, the AK3 package name gains a `-nobbg` suffix. Once the build completes, the ready-to-flash AK3 package is published with the corresponding release.
 
 Local builds require ZyC-Clang 16.0.6:
 
@@ -22,11 +22,12 @@ Local builds require ZyC-Clang 16.0.6:
 KSU=sukisu SUSFS=1 bash build_kernel.sh thyme miui
 KSU=bakasu SUSFS=1 bash build_kernel.sh thyme miui
 KSU=sukisu SUSFS=1 NOMOUNT=1 bash build_kernel.sh thyme miui
+KSU=sukisu SUSFS=1 BBG=0 bash build_kernel.sh thyme miui
 ```
 
 ## Flashing
 
-Flash `homokernel-thyme-<target>-<backend>[-susfs][-nomount]-ak3.zip` in Recovery, then reboot. AnyKernel3 selects the appropriate image according to `ro.build.flavor`.
+Flash `homokernel-thyme-<target>-<backend>[-susfs][-nomount][-nobbg]-ak3.zip` in Recovery, then reboot. AnyKernel3 selects the appropriate image according to `ro.build.flavor`.
 
 ## Acknowledgements
 

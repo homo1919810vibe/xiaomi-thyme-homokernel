@@ -38,6 +38,13 @@ case "${NOMOUNT}" in
     *) NOMOUNT=0 ;;
 esac
 
+# BBG=1 enables Baseband Guard anti-brick protection; BBG=0 omits it.
+BBG="${BBG:-1}"
+case "${BBG}" in
+    1|true|TRUE|yes|y|Y|on) BBG=1 ;;
+    *) BBG=0 ;;
+esac
+
 KERNEL_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "${KERNEL_DIR}"
 
@@ -250,13 +257,7 @@ if [ "${TARGET_OS}" = "miui" ]; then
     # private to drivers/android/binder.c, so the tree does not build it.
     # MILLET_BINDER calls oem_register_binder_hook(), which only that file
     # provides, so the pair stays off together.
-    # Baseband Guard stays off for now. Its partition allowlist cannot be
-    # validated against every vendor boot-time write on this device yet:
-    # PersistentDataBlockService needs frp during boot phase 500, and refusing
-    # that write makes system_server abort and the device stop at the boot
-    # animation. Enable and retest only after the list covers all boot paths.
     cfg_set \
-        '# CONFIG_BBG is not set' \
         'CONFIG_LSM="lockdown,yama,loadpin,safesetid,integrity,selinux,smack,tomoyo,apparmor,bpf"' \
         'CONFIG_MIHW=y' \
         'CONFIG_ANDROID_VENDOR_HOOKS=y' \
@@ -368,11 +369,18 @@ cfg_set \
 
 # Kernel-side anti-brick: Baseband Guard keeps the radio and identity
 # partitions read-only for the rest of the system.  boot and recovery stay
-# writable so an in-system update can still replace them.
-cfg_set \
-    'CONFIG_BBG=y' \
-    '# CONFIG_BBG_BLOCK_BOOT is not set' \
-    '# CONFIG_BBG_BLOCK_RECOVERY is not set'
+# writable so an in-system update can still replace them.  BBG=0 turns it off.
+if [ "${BBG}" = "1" ]; then
+    cfg_set \
+        'CONFIG_BBG=y' \
+        '# CONFIG_BBG_BLOCK_BOOT is not set' \
+        '# CONFIG_BBG_BLOCK_RECOVERY is not set'
+else
+    cfg_set \
+        '# CONFIG_BBG is not set' \
+        '# CONFIG_BBG_BLOCK_BOOT is not set' \
+        '# CONFIG_BBG_BLOCK_RECOVERY is not set'
+fi
 
 cfg_set \
     'CONFIG_PSTORE=y' \

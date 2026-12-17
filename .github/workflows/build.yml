@@ -36,6 +36,14 @@ on:
         options:
           - 'false'
           - 'true'
+      bbg:
+        description: 启用防格机保护（Baseband Guard）
+        required: true
+        default: 'true'
+        type: choice
+        options:
+          - 'true'
+          - 'false'
 
 permissions:
   contents: write
@@ -74,6 +82,7 @@ jobs:
           KSU: ${{ inputs.ksu }}
           SUSFS: ${{ inputs.susfs }}
           NOMOUNT: ${{ inputs.nomount }}
+          BBG: ${{ inputs.bbg }}
         run: |
           set -eu
           ./build_kernel.sh thyme "${{ inputs.target_os }}"
@@ -84,7 +93,9 @@ jobs:
           os="${{ inputs.target_os }}"
           ksu="${{ inputs.ksu }}"
           susfs="${{ inputs.susfs }}"
+          bbg="${{ inputs.bbg }}"
           test "$os" = aosp || test "$os" = miui
+          test "$bbg" = true || test "$bbg" = false
           case "$ksu" in
             sukisunova) flavor="sukisunova" ;;
             bakasu) flavor="bakasu" ;;
@@ -100,6 +111,9 @@ jobs:
           fi
           if [ "${{ inputs.nomount }}" = true ]; then
             pkg="${pkg}-nomount"
+          fi
+          if [ "$bbg" = false ]; then
+            pkg="${pkg}-nobbg"
           fi
           pkg="${pkg}-ak3.zip"
           echo "AK3_PKG=${pkg}" >> "$GITHUB_ENV"
@@ -131,7 +145,7 @@ jobs:
 
           gh release create "$tag" "$pkg#${pkg}" \
             --title "$title" \
-            --notes "thyme homokernel, target_os=${{ inputs.target_os }}, ksu=${{ inputs.ksu }}, susfs=${{ inputs.susfs }}, nomount=${{ inputs.nomount }}, commit ${GITHUB_SHA::9}." \
+            --notes "thyme homokernel, target_os=${{ inputs.target_os }}, ksu=${{ inputs.ksu }}, susfs=${{ inputs.susfs }}, nomount=${{ inputs.nomount }}, bbg=${{ inputs.bbg }}, commit ${GITHUB_SHA::9}." \
             --prerelease
         env:
           GH_TOKEN: ${{ github.token }}
