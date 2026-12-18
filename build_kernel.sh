@@ -132,7 +132,7 @@ fi
 # or the SUSFS inline hooks; BakaSU gets the SUSFS inline hooks or its own
 # manual hook mode.  The kernel side carries the hook sites both expect.
 SUKISU_REPO="https://github.com/SukiSU-Nova/SukiSU-Nova.git"
-SUKISU_REF="${SUKISU_REF:-builtin}"
+SUKISU_REF="${SUKISU_REF:-builtin-new}"
 BAKASU_REPO="https://github.com/Baka-SU/BakaSU.git"
 BAKASU_REF="${BAKASU_REF:-main}"
 

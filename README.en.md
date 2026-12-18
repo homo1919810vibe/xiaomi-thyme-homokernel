@@ -36,7 +36,7 @@ This kernel builds on, or refers to, the work of the following individuals and p
 - [LineageOS 24.0 kernel source (Xiaomi SM8250)](https://github.com/LineageOS/android_kernel_xiaomi_sm8250/tree/lineage-24.0): the kernel source on which this project is based (Linux 4.19).
 - [Xiaomi Kernel Open Source](https://github.com/MiCode/Xiaomi_Kernel_OpenSource): Xiaomi's official SM8250 kernel source.
 - [kernel_xiaomi_sm8250](https://github.com/UtsavBalar1231/kernel_xiaomi_sm8250) (UtsavBalar1231): SM8250 kernel reference.
-- [SukiSU Nova](https://github.com/SukiSU-Nova/SukiSU-Nova): root solution; this repository tracks the latest commit of its `builtin` branch at build time.
+- [SukiSU Nova](https://github.com/SukiSU-Nova/SukiSU-Nova): root solution; this repository tracks the latest commit of its `builtin-new` branch at build time.
 - [BakaSU](https://github.com/Baka-SU/BakaSU): root solution and manual hook interface.
 - [KernelSU](https://github.com/tiann/KernelSU): kernel-level root framework and hook interface.
 - [SUSFS](https://gitlab.com/simonpunk/susfs4ksu) (simonpunk): SUSFS 2.4.0 and its kernel-side patches.
