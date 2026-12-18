@@ -132,25 +132,23 @@ fi
 # or the SUSFS inline hooks; BakaSU gets the SUSFS inline hooks or its own
 # manual hook mode.  The kernel side carries the hook sites both expect.
 SUKISU_REPO="https://github.com/SukiSU-Nova/SukiSU-Nova.git"
-SUKISU_REF="5803ed42d1076c18fd4a9a2f8affa24a5fd0876a"
+SUKISU_REF="${SUKISU_REF:-builtin}"
 BAKASU_REPO="https://github.com/Baka-SU/BakaSU.git"
-BAKASU_REF="963810b7a14406599ced98b8d64107921b01a951"
+BAKASU_REF="${BAKASU_REF:-main}"
 
-# Always check out the pinned commit, never whatever the branch happens to
-# point at today.  GitHub accepts fetching a reachable commit directly.
-clone_pinned_repo() {
+# Follow the upstream branch tip on every build.  The resolved commit is
+# printed so the build log still records exactly what was compiled.
+clone_ref_repo() {
     repo="$1"
     ref="$2"
     dir="$3"
 
     rm -rf "${dir}"
-    git init -q "${dir}"
-    git -C "${dir}" remote add origin "${repo}"
-    if ! git -C "${dir}" fetch --depth=1 origin "${ref}"; then
-        echo "[!] unable to fetch ${ref} from ${repo}" >&2
+    if ! git clone --depth=1 --branch "${ref}" "${repo}" "${dir}"; then
+        echo "[!] unable to clone ${ref} from ${repo}" >&2
         return 1
     fi
-    git -C "${dir}" checkout -q --detach FETCH_HEAD
+    echo "[*] ${dir}: $(git -C "${dir}" rev-parse --short=9 HEAD) ($(git -C "${dir}" log -1 --format=%s))"
 }
 
 if [ "${KSU_BACKEND}" != "none" ]; then
@@ -160,7 +158,7 @@ if [ "${KSU_BACKEND}" != "none" ]; then
     rm -rf KernelSU
     case "${KSU_BACKEND}" in
     sukisu)
-        if ! clone_pinned_repo "${SUKISU_REPO}" "${SUKISU_REF}" KernelSU; then
+        if ! clone_ref_repo "${SUKISU_REPO}" "${SUKISU_REF}" KernelSU; then
             echo "[!] SukiSU source is unavailable; refusing to build" >&2
             exit 1
         fi
@@ -180,7 +178,7 @@ if old in s:
 PYSMN
         ;;
     bakasu)
-        if ! clone_pinned_repo "${BAKASU_REPO}" "${BAKASU_REF}" KernelSU; then
+        if ! clone_ref_repo "${BAKASU_REPO}" "${BAKASU_REF}" KernelSU; then
             echo "[!] BakaSU source is unavailable; refusing to build" >&2
             exit 1
         fi
@@ -210,10 +208,8 @@ if [ "${NOMOUNT}" = "1" ]; then
     echo "==========================================="
     echo " [*] Initializing NoMount"
     echo "==========================================="
-    NOMOUNT_REF="v2.3.1"
-    rm -rf NoMount
-    if ! git clone --depth=1 --branch "${NOMOUNT_REF}" \
-            https://github.com/maxsteeel/nomount NoMount; then
+    NOMOUNT_REF="${NOMOUNT_REF:-master}"
+    if ! clone_ref_repo "https://github.com/maxsteeel/nomount" "${NOMOUNT_REF}" NoMount; then
         echo "[!] NoMount clone failed"
         exit 1
     fi
