@@ -131,10 +131,27 @@ fi
 # Two backends are supported.  SukiSU Nova gets the branch-link (no SUSFS)
 # or the SUSFS inline hooks; BakaSU gets the SUSFS inline hooks or its own
 # manual hook mode.  The kernel side carries the hook sites both expect.
-SUKISU_REPO="https://git.zako.shirkneko.top:20004/shirkneko/SukiSU.git"
+SUKISU_REPO="https://github.com/SukiSU-Nova/SukiSU-Nova.git"
 SUKISU_REF="5803ed42d1076c18fd4a9a2f8affa24a5fd0876a"
 BAKASU_REPO="https://github.com/Baka-SU/BakaSU.git"
 BAKASU_REF="963810b7a14406599ced98b8d64107921b01a951"
+
+# Always check out the pinned commit, never whatever the branch happens to
+# point at today.  GitHub accepts fetching a reachable commit directly.
+clone_pinned_repo() {
+    repo="$1"
+    ref="$2"
+    dir="$3"
+
+    rm -rf "${dir}"
+    git init -q "${dir}"
+    git -C "${dir}" remote add origin "${repo}"
+    if ! git -C "${dir}" fetch --depth=1 origin "${ref}"; then
+        echo "[!] unable to fetch ${ref} from ${repo}" >&2
+        return 1
+    fi
+    git -C "${dir}" checkout -q --detach FETCH_HEAD
+}
 
 if [ "${KSU_BACKEND}" != "none" ]; then
     echo "==========================================="
@@ -143,9 +160,10 @@ if [ "${KSU_BACKEND}" != "none" ]; then
     rm -rf KernelSU
     case "${KSU_BACKEND}" in
     sukisu)
-        git clone --depth=1 --branch builtin "${SUKISU_REPO}" KernelSU
-        git -C KernelSU fetch --depth=1 origin "${SUKISU_REF}" 2>/dev/null || true
-        git -C KernelSU checkout --detach "${SUKISU_REF}" 2>/dev/null || true
+        if ! clone_pinned_repo "${SUKISU_REPO}" "${SUKISU_REF}" KernelSU; then
+            echo "[!] SukiSU source is unavailable; refusing to build" >&2
+            exit 1
+        fi
 
         # 4.19 has no path_mount(); the private remount of "/" is optional
         # hardening, so drop the call instead of pulling in a 5.12 API.
@@ -162,9 +180,10 @@ if old in s:
 PYSMN
         ;;
     bakasu)
-        git clone --depth=1 "${BAKASU_REPO}" KernelSU
-        git -C KernelSU fetch --depth=1 origin "${BAKASU_REF}" 2>/dev/null || true
-        git -C KernelSU checkout --detach "${BAKASU_REF}" 2>/dev/null || true
+        if ! clone_pinned_repo "${BAKASU_REPO}" "${BAKASU_REF}" KernelSU; then
+            echo "[!] BakaSU source is unavailable; refusing to build" >&2
+            exit 1
+        fi
 
         SMN=KernelSU/kernel/infra/su_mount_ns.c
         if [ -f "${SMN}" ]; then

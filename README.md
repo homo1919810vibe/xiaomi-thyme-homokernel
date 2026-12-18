@@ -36,7 +36,7 @@ KSU=sukisu SUSFS=1 BBG=0 bash build_kernel.sh thyme miui
 - [LineageOS 24.0 内核源码（Xiaomi SM8250）](https://github.com/LineageOS/android_kernel_xiaomi_sm8250/tree/lineage-24.0)：本内核所基于的源码（Linux 4.19）。
 - [小米内核开源仓库](https://github.com/MiCode/Xiaomi_Kernel_OpenSource)：小米官方 SM8250 内核源码。
 - [kernel_xiaomi_sm8250](https://github.com/UtsavBalar1231/kernel_xiaomi_sm8250)（UtsavBalar1231）：SM8250 内核参考。
-- [SukiSU Nova](https://github.com/SukiSU-Nova/SukiSU-Nova)：root 方案；本仓库使用其 `builtin` 分支（[shirkneko/SukiSU](https://git.zako.shirkneko.top:20004/shirkneko/SukiSU)）及其 SUSFS 集成实现。
+- [SukiSU Nova](https://github.com/SukiSU-Nova/SukiSU-Nova)：root 方案；本仓库使用其 `builtin` 分支的 SUSFS 集成实现，并固定到提交 `5803ed4`。
 - [BakaSU](https://github.com/Baka-SU/BakaSU)：root 方案与手动挂钩接口。
 - [KernelSU](https://github.com/tiann/KernelSU)：内核级 root 框架及挂钩接口。
 - [SUSFS](https://gitlab.com/simonpunk/susfs4ksu)（simonpunk）：SUSFS 2.4.0 及其内核侧补丁。
