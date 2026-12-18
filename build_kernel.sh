@@ -176,6 +176,32 @@ if old in s:
     open(p, 'w').write(s)
     print('[*] su_mount_ns.c patched for 4.19')
 PYSMN
+        # Official builtin currently calls the 5.x two-argument access_ok()
+        # form.  4.19 still needs the explicit access type.
+        python3 - KernelSU/kernel/extension/kpm/kpm.c <<'PYKPM'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+old = "if (!access_ok(u64_to_user_ptr(cmd.result_code), sizeof(result)))"
+new = "if (!access_ok(VERIFY_READ, u64_to_user_ptr(cmd.result_code), sizeof(result)))"
+if old in s:
+    s = s.replace(old, new)
+    open(p, 'w').write(s)
+    print('[*] kpm.c access_ok patched for 4.19')
+PYKPM
+        # The policy pointer locals are only used by the >=5.10 branch; the
+        # 4.19 policy path does not touch them and -Werror rejects them.
+        python3 - KernelSU/kernel/selinux/rules.c <<'PYRULES'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+old = "    struct selinux_policy *pol, *old_pol;"
+new = "    struct selinux_policy *pol __maybe_unused, *old_pol __maybe_unused;"
+if old in s:
+    s = s.replace(old, new)
+    open(p, 'w').write(s)
+    print('[*] selinux/rules.c unused locals patched for 4.19')
+PYRULES
         ;;
     bakasu)
         if ! clone_ref_repo "${BAKASU_REPO}" "${BAKASU_REF}" KernelSU; then
