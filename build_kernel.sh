@@ -131,8 +131,8 @@ fi
 # Two backends are supported.  SukiSU Nova gets the branch-link (no SUSFS)
 # or the SUSFS inline hooks; BakaSU gets the SUSFS inline hooks or its own
 # manual hook mode.  The kernel side carries the hook sites both expect.
-SUKISU_REPO="https://github.com/SukiSU-Nova/SukiSU-Nova.git"
-SUKISU_REF="${SUKISU_REF:-builtin-new}"
+SUKISU_REPO="https://git.nya.shirkneko.top:20003/shirkneko/SukiSU.git"
+SUKISU_REF="${SUKISU_REF:-builtin}"
 BAKASU_REPO="https://github.com/Baka-SU/BakaSU.git"
 BAKASU_REF="${BAKASU_REF:-main}"
 
