@@ -202,6 +202,31 @@ if old in s:
     open(p, 'w').write(s)
     print('[*] selinux/rules.c unused locals patched for 4.19')
 PYRULES
+        # The official builtin-new SUSFS path relies on input.c to call this
+        # handler, but the handler never checks the runtime input-hook gate.
+        # Count only real key-down events, and stop as soon as post-fs-data
+        # disables the early-boot volume-key safe-mode detector.
+        python3 - KernelSU/kernel/runtime/ksud_integration.c <<'PYINP'
+import re
+import sys
+p = sys.argv[1]
+s = open(p, encoding='utf-8').read()
+start = s.find('int ksu_handle_input_handle_event(')
+if start >= 0:
+    end = s.find('\n}\n', start)
+    if end >= 0:
+        chunk = s[start:end]
+        if 'ksu_input_hook_active()' not in chunk:
+            m = re.search(r'\n([ \t]*)static int vol_down_cnt = 0;[ \t]*\n\n', chunk)
+            if m:
+                indent = m.group(1)
+                insert = '\n' + indent + 'if (!ksu_input_hook_active())\n' + indent + '    return 0;\n'
+                chunk = chunk[:m.end()] + insert + chunk[m.end():]
+        chunk = chunk.replace('|| !*value)', '|| *value != 1)', 1)
+        s = s[:start] + chunk + s[end:]
+        open(p, 'w', encoding='utf-8').write(s)
+        print('[*] input safe-mode handler patched for 4.19')
+PYINP
         ;;
     bakasu)
         if ! clone_ref_repo "${BAKASU_REPO}" "${BAKASU_REF}" KernelSU; then

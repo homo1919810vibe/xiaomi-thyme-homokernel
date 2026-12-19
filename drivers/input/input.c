@@ -27,6 +27,7 @@
 #include <linux/device.h>
 #include <linux/mutex.h>
 #include <linux/rcupdate.h>
+#include <linux/jump_label.h>
 #include "input-compat.h"
 
 MODULE_AUTHOR("Vojtech Pavlik <vojtech@suse.cz>");
@@ -379,6 +380,9 @@ static int input_get_disposition(struct input_dev *dev,
 }
 
 #ifdef CONFIG_KSU_SUSFS
+#if !defined(CONFIG_HOMOKERNEL_KSU_BAKASU)
+extern struct static_key_true ksu_is_input_hook_enabled;
+#endif
 extern int ksu_handle_input_handle_event(unsigned int *type, unsigned int *code, int *value);
 #endif
 
@@ -387,7 +391,10 @@ static void input_handle_event(struct input_dev *dev,
 {
 	int disposition = input_get_disposition(dev, type, code, &value);
 #ifdef CONFIG_KSU_SUSFS
-	ksu_handle_input_handle_event(&type, &code, &value);
+#if !defined(CONFIG_HOMOKERNEL_KSU_BAKASU)
+	if (static_key_enabled(&ksu_is_input_hook_enabled.key))
+#endif
+		ksu_handle_input_handle_event(&type, &code, &value);
 #endif
 
 	if (disposition != INPUT_IGNORE_EVENT && type != EV_SYN)
