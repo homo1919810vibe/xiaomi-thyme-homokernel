@@ -79,6 +79,18 @@ static bool is_zram_device(dev_t dev)
 	return is_zram;
 }
 
+/*
+ * Dynamic partitions and DSU (userdata_gsi/product_gsi) are device-mapper
+ * devices without partition metadata.  Loop devices are virtual as well.
+ * Let these through while still refusing raw writes to an unresolved whole
+ * physical disk, which could otherwise bypass the partition blacklist.
+ */
+static bool is_allowed_virtual_device(dev_t dev)
+{
+	return bbg_is_named_device(dev, "dm-") ||
+	       bbg_is_named_device(dev, "loop");
+}
+
 static bool reverse_allow_match_and_cache(dev_t cur)
 {
 	if (!cur) return false;
@@ -90,7 +102,9 @@ static bool reverse_allow_match_and_cache(dev_t cur)
 		bool recognized = false;
 		bool protected = is_protected_partition_dev_resolve(cur, &recognized);
 
-		if (!recognized || protected)
+		if (protected)
+			return false;
+		if (!recognized && !is_allowed_virtual_device(cur))
 			return false;
 	}
 	allow_add(cur);
