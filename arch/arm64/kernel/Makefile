@@ -27,6 +27,7 @@ OBJCOPYFLAGS := --prefix-symbols=__efistub_
 $(obj)/%.stub.o: $(obj)/%.o FORCE
 	$(call if_changed,objcopy)
 
+arm64-obj-$(CONFIG_BOOT_INFO)		+= bootinfo.o
 arm64-obj-$(CONFIG_COMPAT)		+= sys32.o signal32.o		 	\
 					   sys_compat.o
 ifneq ($(CONFIG_COMPAT_VDSO), y)

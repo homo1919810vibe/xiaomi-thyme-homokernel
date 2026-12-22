@@ -477,6 +477,12 @@ cfg_set \
     'CONFIG_PSTORE_PMSG=y' \
     'CONFIG_PSTORE_RAM=y'
 
+# Xiaomi's /sys/bootinfo interface (powerup_reason / poweroff_reason).  The
+# vendor poweroffm64 daemon reads it on every charger boot and aborts init
+# when the nodes are missing (USB plug/unplug -> SIGABRT -> reboot).
+cfg_set \
+    'CONFIG_BOOT_INFO=y'
+
 # kona-perf_defconfig leaves the QCA6390 behind: kona only carries
 # CNSS_QCA6390 in its iot variants.  Without it cnss2 has no driver to
 # bind, so both WiFi and Bluetooth stay dead while the rest of the system

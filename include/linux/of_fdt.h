@@ -50,6 +50,10 @@ extern void of_fdt_limit_memory(int limit);
 extern int of_fdt_get_ddrtype(void);
 extern int of_fdt_get_ddrrank(int channel);
 extern int of_fdt_get_ddrhbb(int channel, int rank);
+
+#ifdef CONFIG_BOOT_INFO
+extern void early_init_dt_setup_pureason_arch(unsigned long pu_reason);
+#endif
 #endif /* CONFIG_OF_FLATTREE */
 
 #ifdef CONFIG_OF_EARLY_FLATTREE

@@ -1028,6 +1028,33 @@ static inline void early_init_dt_check_for_initrd(unsigned long node)
 }
 #endif /* CONFIG_BLK_DEV_INITRD */
 
+#ifdef CONFIG_BOOT_INFO
+/*
+ * Xiaomi's bootloader records the power-up reason in the chosen node as
+ * "pureason".  Windows' bootinfo /sys/bootinfo/powerup_reason (used by the
+ * vendor poweroffm64 daemon) is built from it.
+ */
+static void __init early_init_dt_check_for_powerup_reason(unsigned long node)
+{
+	unsigned long pu_reason;
+	int len;
+	const __be32 *prop;
+
+	prop = of_get_flat_dt_prop(node, "pureason", &len);
+	if (!prop)
+		return;
+
+	pu_reason = of_read_ulong(prop, len / 4);
+	early_init_dt_setup_pureason_arch(pu_reason);
+
+	pr_debug("Powerup reason %d\n", (int)pu_reason);
+}
+#else
+static inline void early_init_dt_check_for_powerup_reason(unsigned long node)
+{
+}
+#endif /* CONFIG_BOOT_INFO */
+
 #ifdef CONFIG_SERIAL_EARLYCON
 
 int __init early_init_dt_scan_chosen_stdout(void)
@@ -1228,6 +1255,8 @@ int __init early_init_dt_scan_chosen(unsigned long node, const char *uname,
 	}
 
 	pr_debug("Command line is: %s\n", (char*)data);
+
+	early_init_dt_check_for_powerup_reason(node);
 
 	rng_seed = of_get_flat_dt_prop(node, "rng-seed", &l);
 	if (rng_seed && l > 0) {

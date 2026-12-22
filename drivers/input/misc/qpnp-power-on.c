@@ -119,6 +119,8 @@
 #define QPNP_PON_WD_EN				BIT(7)
 #define QPNP_PON_RESET_EN			BIT(7)
 #define QPNP_PON_POWER_OFF_MASK			0xF
+#define QPNP_PON_SET_PS_HOLD			0x2
+#define QPNP_PON_SET_POWER_KEY			0x80
 #define QPNP_GEN2_POFF_SEQ			BIT(7)
 #define QPNP_GEN2_FAULT_SEQ			BIT(6)
 #define QPNP_GEN2_S3_RESET_SEQ			BIT(5)
@@ -778,6 +780,51 @@ int qpnp_pon_is_warm_reset(void)
 	return _qpnp_pon_is_warm_reset(sys_reset_dev);
 }
 EXPORT_SYMBOL(qpnp_pon_is_warm_reset);
+
+/*
+ * Xiaomi bootinfo exposes the PMIC power-off reason through
+ * /sys/bootinfo/powerup_reason.  The HyperOS poweroffm64 service reads it to
+ * classify hw_reset / long_power_key boots.
+ */
+int qpnp_pon_is_ps_hold_reset(void)
+{
+	struct qpnp_pon *pon = sys_reset_dev;
+	int rc, reg = 0;
+
+	if (!pon)
+		return 0;
+
+	rc = regmap_read(pon->regmap, QPNP_POFF_REASON1(pon), &reg);
+	if (rc) {
+		dev_err(pon->dev, "Unable to read addr=0x%x, rc(%d)\n",
+			QPNP_POFF_REASON1(pon), rc);
+		return 0;
+	}
+
+	/* bit 1: PS_HOLD/MSM controlled shutdown */
+	return (reg & QPNP_PON_SET_PS_HOLD) ? 1 : 0;
+}
+EXPORT_SYMBOL(qpnp_pon_is_ps_hold_reset);
+
+int qpnp_pon_is_lpk(void)
+{
+	struct qpnp_pon *pon = sys_reset_dev;
+	int rc, reg = 0;
+
+	if (!pon)
+		return 0;
+
+	rc = regmap_read(pon->regmap, QPNP_POFF_REASON1(pon), &reg);
+	if (rc) {
+		dev_err(pon->dev, "Unable to read addr=0x%x, rc(%d)\n",
+			QPNP_POFF_REASON1(pon), rc);
+		return 0;
+	}
+
+	/* bit 7: power key was held down */
+	return (reg & QPNP_PON_SET_POWER_KEY) ? 1 : 0;
+}
+EXPORT_SYMBOL(qpnp_pon_is_lpk);
 
 /**
  * qpnp_pon_wd_config() - configure the watch dog behavior for warm reset
