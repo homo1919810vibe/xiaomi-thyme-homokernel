@@ -475,7 +475,10 @@ cfg_set \
     'CONFIG_PSTORE=y' \
     'CONFIG_PSTORE_CONSOLE=y' \
     'CONFIG_PSTORE_PMSG=y' \
-    'CONFIG_PSTORE_RAM=y'
+    'CONFIG_PSTORE_RAM=y' \
+    'CONFIG_SOFTLOCKUP_DETECTOR=y' \
+    'CONFIG_DETECT_HUNG_TASK=y' \
+    'CONFIG_WQ_WATCHDOG=y'
 
 # Xiaomi's /sys/bootinfo interface (powerup_reason / poweroff_reason).  The
 # vendor poweroffm64 daemon reads it on every charger boot and aborts init
