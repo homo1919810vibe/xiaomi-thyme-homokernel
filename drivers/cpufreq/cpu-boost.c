@@ -271,6 +271,32 @@ static void do_input_boost_rem(struct work_struct *work)
 	}
 }
 
+/*
+ * The vendor post-boot script only programs the little cluster
+ * ("0:1344000").  A touch that interrupts a running animation also needs
+ * the mid and big clusters to leave their idle frequency, otherwise the
+ * wakeup sits behind whatever is already scaling up.  For any cluster the
+ * script left at 0, use a fraction of its maximum as the boost floor.
+ */
+#define INPUT_BOOST_CLUSTER_FLOOR_PCT 60
+
+static void input_boost_set_floor(unsigned int cpu)
+{
+	struct cpu_sync *s = &per_cpu(sync_info, cpu);
+	struct cpufreq_policy *policy;
+	unsigned int floor;
+
+	if (s->input_boost_freq)
+		return;
+
+	policy = cpufreq_cpu_get_raw(cpu);
+	if (!policy || !policy->cpuinfo.max_freq)
+		return;
+
+	floor = policy->cpuinfo.max_freq * INPUT_BOOST_CLUSTER_FLOOR_PCT / 100;
+	s->input_boost_min = floor;
+}
+
 static void do_input_boost(struct work_struct *work)
 {
 	unsigned int i, ret;
@@ -288,6 +314,8 @@ static void do_input_boost(struct work_struct *work)
 		i_sync_info = &per_cpu(sync_info, i);
 		i_sync_info->input_boost_min = i_sync_info->input_boost_freq;
 	}
+	for_each_possible_cpu(i)
+		input_boost_set_floor(i);
 
 	/* Update policies for all online CPUs */
 	update_policy_online();
@@ -330,6 +358,11 @@ static void do_powerkey_boost(struct work_struct *work)
 		s = &per_cpu(sync_info, i);
 		if (powerkey_input_boost_freq[i])
 			s->input_boost_min = powerkey_input_boost_freq[i];
+	}
+	for_each_possible_cpu(i) {
+		s = &per_cpu(sync_info, i);
+		if (!s->input_boost_min)
+			input_boost_set_floor(i);
 	}
 	update_policy_online();
 
