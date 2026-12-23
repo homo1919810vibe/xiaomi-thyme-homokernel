@@ -9,6 +9,13 @@
 
 #include "tracing.h"
 
+/*
+ * SECINITSID_KERNEL: the SID every task carries before SELinux policy is
+ * loaded, and the SID security_context_to_sid_core() returns for an unknown
+ * context while no policy is loaded yet.
+ */
+#define BBG_INITIAL_SID	1
+
 int bb_cred_prepare(struct cred *new, const struct cred *old, gfp_t gfp);
 void bb_cred_transfer(struct cred *new, const struct cred *old);
 int bb_bprm_set_creds(struct linux_binprm *bprm);
@@ -44,12 +51,28 @@ void bb_cred_transfer(struct cred *new, const struct cred *old)
 }
 
 /*
+ * Resolve a SELinux context string to a SID.  Returns 0 unless the policy
+ * is loaded and really knows that context: before policy load the initial
+ * SID (1) is returned for anything unknown, which must not be compared
+ * against task SIDs because every task still has the initial SID then.
+ */
+static u32 bbg_ctx_sid(const char *ctx)
+{
+	u32 sid = 0;
+
+	if (security_secctx_to_secid(ctx, strlen(ctx), &sid))
+		return 0;
+
+	return sid > BBG_INITIAL_SID ? sid : 0;
+}
+
+/*
  * Mark a process as untrusted when it is (or was just) in a root-manager
  * SELinux domain.  Only public security APIs are used, so the module does
  * not depend on SELinux private headers.
  *
- * The sids are cached once resolved; a failed lookup is retried on the next
- * execve because policy may not be loaded yet on the first ones.
+ * The sids are cached once policy is loaded; before that every task has the
+ * initial SID and the lookup above returns 0, so nothing is marked.
  */
 int bb_bprm_set_creds(struct linux_binprm *bprm)
 {
@@ -68,20 +91,22 @@ int bb_bprm_set_creds(struct linux_binprm *bprm)
 		return 0;
 
 	if (!su_sid)
-		security_secctx_to_secid("u:r:su:s0", strlen("u:r:su:s0"),
-					 &su_sid);
+		su_sid = bbg_ctx_sid("u:r:su:s0");
 	if (!magisk_sid)
-		security_secctx_to_secid("u:r:magisk:s0",
-					 strlen("u:r:magisk:s0"), &magisk_sid);
+		magisk_sid = bbg_ctx_sid("u:r:magisk:s0");
 	if (!ksu_sid)
-		security_secctx_to_secid("u:r:ksu:s0", strlen("u:r:ksu:s0"),
-					 &ksu_sid);
+		ksu_sid = bbg_ctx_sid("u:r:ksu:s0");
 
 	if (!su_sid && !magisk_sid && !ksu_sid)
 		return 0;
 
 	security_cred_getsecid(current_cred(), &old_sid);
 	security_cred_getsecid(bprm->cred, &new_sid);
+
+	/* Before policy load every task carries the initial SID.  Do not let
+	 * that compare equal to a cached root-manager SID and taint init. */
+	if (old_sid <= BBG_INITIAL_SID && new_sid <= BBG_INITIAL_SID)
+		return 0;
 
 	if ((su_sid && (old_sid == su_sid || new_sid == su_sid)) ||
 	    (magisk_sid && (old_sid == magisk_sid || new_sid == magisk_sid)) ||
