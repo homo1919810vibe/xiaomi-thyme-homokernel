@@ -14,6 +14,9 @@
 #include <linux/input.h>
 #include <linux/time.h>
 #include <linux/sysfs.h>
+#include <linux/cred.h>
+#include <linux/uidgid.h>
+#include <linux/sched/signal.h>
 
 #define cpu_boost_attr_rw(_name)		\
 static struct kobj_attribute _name##_attr =	\
@@ -248,10 +251,74 @@ static void update_policy_online(void)
 	put_online_cpus();
 }
 
+/*
+ * The system UI and the launcher own the gesture animation itself.  The app
+ * that has just been interrupted is still runnable for a moment and competes
+ * with them for the same CPUs, so while an input boost is in flight give
+ * those two UIDs a nice head start and drop it again when the boost expires.
+ * nice values are per-thread; walk every thread so the render thread is
+ * covered as well.
+ */
+#define BBG_UI_UID_SYSTEM	1000	/* systemui runs as u0_a0 */
+#define BBG_UI_UID_LAUNCHER	10140	/* com.miui.home */
+#define BBG_UI_NICE		(-10)
+#define BBG_UI_MAX_SAVED	64
+
+static struct {
+	struct task_struct *task;
+	int saved;
+} bb_ui_saved[BBG_UI_MAX_SAVED];
+static int bb_ui_nr;
+
+static void bb_ui_nice_boost(void)
+{
+	struct task_struct *p, *t;
+	int i;
+
+	if (bb_ui_nr)
+		return;
+
+	rcu_read_lock();
+	for_each_process_thread(p, t) {
+		unsigned int uid;
+
+		if (bb_ui_nr >= BBG_UI_MAX_SAVED)
+			break;
+		if (t->flags & PF_KTHREAD)
+			continue;
+
+		uid = task_uid(p).val;
+		if (uid != BBG_UI_UID_SYSTEM && uid != BBG_UI_UID_LAUNCHER)
+			continue;
+
+		get_task_struct(t);
+		bb_ui_saved[bb_ui_nr].task = t;
+		bb_ui_saved[bb_ui_nr].saved = task_nice(t);
+		bb_ui_nr++;
+	}
+	rcu_read_unlock();
+
+	for (i = 0; i < bb_ui_nr; i++)
+		set_user_nice(bb_ui_saved[i].task, BBG_UI_NICE);
+}
+
+static void bb_ui_nice_restore(void)
+{
+	int i;
+
+	for (i = 0; i < bb_ui_nr; i++) {
+		set_user_nice(bb_ui_saved[i].task, bb_ui_saved[i].saved);
+		put_task_struct(bb_ui_saved[i].task);
+	}
+	bb_ui_nr = 0;
+}
+
 static void do_input_boost_rem(struct work_struct *work)
 {
 	unsigned int i, ret;
 	struct cpu_sync *i_sync_info;
+
+	bb_ui_nice_restore();
 
 	/* Reset the input_boost_min for all CPUs in the system */
 	pr_debug("Resetting input boost min for all CPUs\n");
@@ -280,6 +347,9 @@ static void do_input_boost_rem(struct work_struct *work)
  */
 #define INPUT_BOOST_CLUSTER_FLOOR_PCT 60
 
+/* Long enough to cover an app-launch or gesture animation. */
+#define INPUT_BOOST_MIN_MS 250
+
 static void input_boost_set_floor(unsigned int cpu)
 {
 	struct cpu_sync *s = &per_cpu(sync_info, cpu);
@@ -299,7 +369,7 @@ static void input_boost_set_floor(unsigned int cpu)
 
 static void do_input_boost(struct work_struct *work)
 {
-	unsigned int i, ret;
+	unsigned int i, ret, boost_ms;
 	struct cpu_sync *i_sync_info;
 
 	cancel_delayed_work_sync(&input_boost_rem);
@@ -329,8 +399,18 @@ static void do_input_boost(struct work_struct *work)
 			sched_boost_active = true;
 	}
 
+	bb_ui_nice_boost();
+
+	/*
+	 * The vendor script sets 120ms, which is shorter than the app-launch
+	 * or gesture animation the touch started.  Keep the boost (and the
+	 * nice head start for the UI threads) for at least one animation.
+	 */
+	boost_ms = input_boost_ms < INPUT_BOOST_MIN_MS ?
+		   INPUT_BOOST_MIN_MS : input_boost_ms;
+
 	queue_delayed_work(cpu_boost_wq, &input_boost_rem,
-					msecs_to_jiffies(input_boost_ms));
+					msecs_to_jiffies(boost_ms));
 }
 
 static void do_powerkey_boost_rem(struct work_struct *work)
