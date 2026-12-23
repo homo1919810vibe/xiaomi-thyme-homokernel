@@ -19,6 +19,7 @@
 #include "kernel_compat.h"
 #include "baseband_guard.h"
 #include "blkdev_helper.h"
+#include "tracing/tracing.h"
 
 struct device_hash_node { dev_t dev; struct hlist_node h; };
 DEFINE_HASHTABLE(allowed_devs, 7);
@@ -43,32 +44,6 @@ static void allow_add(dev_t dev)
 	bb_pr("allow-cache dev %u:%u\n", MAJOR(dev), MINOR(dev));
 }
 
-static bool bbg_current_is_ks(void)
-{
-	struct file *exe;
-	char pathbuf[128];
-	char *path;
-	const char *base;
-	bool match = false;
-
-	if (strcmp(current->comm, "ks"))
-		return false;
-
-	exe = get_task_exe_file(current);
-	if (IS_ERR_OR_NULL(exe))
-		return false;
-
-	path = d_path(&exe->f_path, pathbuf, sizeof(pathbuf));
-	if (!IS_ERR(path)) {
-		base = strrchr(path, '/');
-		if (base && !strcmp(base, "/ks"))
-			match = true;
-	}
-
-	fput(exe);
-	return match;
-}
-
 static bool is_zram_device(dev_t dev)
 {
 	bool is_zram = bbg_is_named_device(dev, "zram");
@@ -80,10 +55,9 @@ static bool is_zram_device(dev_t dev)
 }
 
 /*
- * Dynamic partitions and DSU (userdata_gsi/product_gsi) are device-mapper
- * devices without partition metadata.  Loop devices are virtual as well.
- * Let these through while still refusing raw writes to an unresolved whole
- * physical disk, which could otherwise bypass the partition blacklist.
+ * Device-mapper and loop devices are virtual: the dynamic partitions and the
+ * DSU images live there, they carry no partition metadata of their own and
+ * cannot be used to bypass the partition allowlist.
  */
 static bool is_allowed_virtual_device(dev_t dev)
 {
@@ -98,17 +72,12 @@ static bool reverse_allow_match_and_cache(dev_t cur)
 		allow_add(cur);
 		return true;
 	}
-	{
-		bool recognized = false;
-		bool protected = is_protected_partition_dev_resolve(cur, &recognized);
-
-		if (protected)
-			return false;
-		if (!recognized && !is_allowed_virtual_device(cur))
-			return false;
+	if (is_allowed_partition_dev_resolve(cur) ||
+	    is_allowed_virtual_device(cur)) {
+		allow_add(cur);
+		return true;
 	}
-	allow_add(cur);
-	return true;
+	return false;
 }
 
 static const char *bbg_file_path(struct file *file, char *buf, int buflen)
@@ -172,23 +141,25 @@ static int deny(const char *why, struct file *file, struct inode *inode, unsigne
 	return -EPERM;
 }
 
+/*
+ * Trusted processes are everything that was not started from a root manager
+ * (su / magisk / kernelsu).  System daemons such as fsck, ueventd, the boot
+ * HAL and update_engine therefore keep their normal access, which is what
+ * keeps boot, fsck and OTA working; only a shell or script spawned by a root
+ * manager is subject to the partition allowlist.
+ */
 static int bb_file_permission(struct file *file, int mask)
 {
 	struct inode *inode;
 
+	if (likely(current_process_trusted()))
+		return 0;
 
 	if (!(mask & MAY_WRITE)) return 0;
 	if (!file) return 0;
 
 	inode = file_inode(file);
 	if (likely(!S_ISBLK(inode->i_mode))) return 0;
-
-	if (bbg_current_is_ks() &&
-	    is_modem_partition_dev_resolve(inode->i_rdev)) {
-		bb_pr("allow ks write dev %u:%u\n",
-		      MAJOR(inode->i_rdev), MINOR(inode->i_rdev));
-		return 0;
-	}
 
 	if (allow_has(inode->i_rdev) || reverse_allow_match_and_cache(inode->i_rdev))
 		return 0;
@@ -199,10 +170,13 @@ static int bb_file_permission(struct file *file, int mask)
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(6,9,0)
 static int bb_inode_setattr(struct mnt_idmap *idmap, struct dentry *dentry, struct iattr *iattr)
 #else
-static int bb_inode_setattr(struct dentry *dentry, struct iattr *iattr) 
+static int bb_inode_setattr(struct dentry *dentry, struct iattr *iattr)
 #endif
 {
 	struct inode *inode;
+
+	if (current_process_trusted())
+		return 0;
 
 	inode = d_inode(dentry);
 
@@ -252,6 +226,8 @@ static int bb_file_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 	if (!is_destructive_ioctl(cmd))
 		return 0;
 
+	if (likely(current_process_trusted()))
+		return 0;
 
 	if (allow_has(inode->i_rdev) || reverse_allow_match_and_cache(inode->i_rdev))
 		return 0;
@@ -266,10 +242,17 @@ static int bb_file_ioctl_compat(struct file *file, unsigned int cmd, unsigned lo
 }
 #endif
 
+extern int bb_bprm_set_creds(struct linux_binprm *bprm);
+extern void bb_cred_transfer(struct cred *new, const struct cred *old);
+extern int bb_cred_prepare(struct cred *new, const struct cred *old, gfp_t gfp);
+
 static struct security_hook_list bb_hooks[] = {
 	LSM_HOOK_INIT(file_permission, bb_file_permission),
 	LSM_HOOK_INIT(file_ioctl, bb_file_ioctl),
 	LSM_HOOK_INIT(inode_setattr, bb_inode_setattr),
+	LSM_HOOK_INIT(bprm_set_creds, bb_bprm_set_creds),
+	LSM_HOOK_INIT(cred_transfer, bb_cred_transfer),
+	LSM_HOOK_INIT(cred_prepare, bb_cred_prepare),
 #ifdef BB_HAS_IOCTL_COMPAT
 	LSM_HOOK_INIT(file_ioctl_compat, bb_file_ioctl_compat),
 #endif
@@ -277,15 +260,24 @@ static struct security_hook_list bb_hooks[] = {
 
 static int __init bbg_init(void)
 {
-	security_add_hooks_compat(bb_hooks, ARRAY_SIZE(bb_hooks)); // init lsm hooks and print version notice
+	security_add_hooks_compat(bb_hooks, ARRAY_SIZE(bb_hooks));
 	pr_info("baseband_guard: block-device write protection active\n");
 	return 0;
 }
 
+extern struct lsm_blob_sizes bbg_blob_sizes;
+
+#ifndef BBG_USE_DEFINE_LSM
+/* 4.19 has no security_initcall(); this path is only a fallback. */
 subsys_initcall(bbg_init);
+#else
+DEFINE_LSM(baseband_guard) = {
+	.name = "baseband_guard",
+	.init = bbg_init,
+	.blobs = &bbg_blob_sizes,
+};
+#endif
 
 MODULE_DESCRIPTION("protect All Block & Power by TG@qdykernel");
 MODULE_AUTHOR("秋刀鱼 & https://t.me/qdykernel");
 MODULE_LICENSE("GPL v2");
-
-

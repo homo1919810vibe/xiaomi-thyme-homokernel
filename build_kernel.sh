@@ -457,18 +457,26 @@ cfg_set \
     '# CONFIG_MODVERSIONS is not set'
 
 # Kernel-side anti-brick: Baseband Guard keeps the radio and identity
-# partitions read-only for the rest of the system.  boot and recovery stay
-# writable so an in-system update can still replace them.  BBG=0 turns it off.
+# partitions read-only for untrusted (root-manager) processes.  boot, super,
+# dtbo, vbmeta and recovery stay writable so an in-system update can still
+# replace them.  BBG=0 turns the whole thing off.
+#
+# It registers through DEFINE_LSM with a cred blob, so it has to be listed in
+# CONFIG_LSM; without that the kernel disables the LSM and the Makefile
+# refuses to build.  The list is set here so both targets get it.
+BBG_LSM_BASE='lockdown,yama,loadpin,safesetid,integrity,selinux,smack,tomoyo,apparmor,bpf'
 if [ "${BBG}" = "1" ]; then
     cfg_set \
         'CONFIG_BBG=y' \
         '# CONFIG_BBG_BLOCK_BOOT is not set' \
-        '# CONFIG_BBG_BLOCK_RECOVERY is not set'
+        '# CONFIG_BBG_BLOCK_RECOVERY is not set' \
+        "CONFIG_LSM=\"${BBG_LSM_BASE},baseband_guard\""
 else
     cfg_set \
         '# CONFIG_BBG is not set' \
         '# CONFIG_BBG_BLOCK_BOOT is not set' \
-        '# CONFIG_BBG_BLOCK_RECOVERY is not set'
+        '# CONFIG_BBG_BLOCK_RECOVERY is not set' \
+        "CONFIG_LSM=\"${BBG_LSM_BASE}\""
 fi
 
 cfg_set \

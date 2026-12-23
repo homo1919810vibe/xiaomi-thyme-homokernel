@@ -12,24 +12,27 @@
 #define BB_BYNAME_DIR "/dev/block/by-name"
 
 /*
- * Only device-unique partitions are protected.  These hold calibration,
- * identity or modem-runtime data that cannot be downloaded from a public
- * firmware image and must be backed up per device.  Everything else,
- * including boot/super/vbmeta, is left writable so OTA and TWRP flashing
- * continue to work.
+ * Allowlist, not a blacklist: anything not named here is refused for an
+ * untrusted process.  Trusted processes (everything not spawned from a root
+ * manager) bypass the check entirely, see current_process_trusted().
+ *
+ * The list keeps in-system flashing possible: boot/dtbo/vendor_boot/vbmeta
+ * are writable so a kernel or an OTA can be installed from Android, and
+ * "super" is listed for the same reason.  The dynamic partitions are listed
+ * too because a vendor tool may address them by name before they are mapped.
  */
-static const char * const blacklist_names[] = {
-	"persist", "persistbak",
-	"modemst1", "modemst2",
-	"mdm1m9kefs1", "mdm1m9kefs2", "mdm1m9kefs3", "mdm1m9kefsc",
-	"fsg", "fsc",
-	"devinfo",
-#ifdef CONFIG_BBG_BLOCK_BOOT
+static const char * const allowlist_names[] = {
+#ifndef CONFIG_BBG_BLOCK_BOOT
 	"boot", "init_boot",
 	"vendor_boot", "vendor_kernel_boot",
 #endif
-#ifdef CONFIG_BBG_BLOCK_RECOVERY
-	"recovery",
+	"dtbo",
+	"userdata", "cache", "metadata", "misc",
+	"vbmeta", "vbmeta_system", "vbmeta_vendor",
+	"super",
+	"system", "vendor", "product", "system_ext", "odm",
+#ifndef CONFIG_BBG_BLOCK_RECOVERY
+	"recovery"
 #endif
 };
-static const size_t blacklist_cnt = ARRAY_SIZE(blacklist_names);
+static const size_t allowlist_cnt = ARRAY_SIZE(allowlist_names);

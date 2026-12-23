@@ -3,16 +3,20 @@ config BBG
 	depends on SECURITY
 	default n
 	help
-	  Protect selected Android block partitions from writes and destructive
-	  block ioctls using the 4.19 LSM hook API. Boot and recovery remain
-	  writable unless their dedicated options are enabled.
+	  Block-device write protection for untrusted processes.  A partition
+	  is writable only if it is on the allowlist; anything else is refused
+	  for processes spawned from a root manager (su / magisk / kernelsu).
+	  Trusted processes, including fsck, ueventd, the boot HAL and
+	  update_engine, are never checked, so boot and OTA keep working.
+	  Boot and recovery are on the allowlist unless their dedicated options
+	  are enabled.
 
 config BBG_BLOCK_BOOT
-	bool "Protect boot partitions"
+	bool "Remove boot partitions from the allowlist"
 	depends on BBG
 	default n
 
 config BBG_BLOCK_RECOVERY
-	bool "Protect recovery partition"
+	bool "Remove the recovery partition from the allowlist"
 	depends on BBG
 	default n
