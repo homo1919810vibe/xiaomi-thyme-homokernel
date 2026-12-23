@@ -177,7 +177,14 @@ unsigned int sysctl_sched_min_task_util_for_boost = 51;
 unsigned int sysctl_sched_min_task_util_for_colocation = 35;
 __read_mostly unsigned int sysctl_sched_prefer_spread;
 unsigned int sysctl_walt_rtg_cfs_boost_prio = 99; /* disabled by default */
-unsigned int sysctl_walt_low_latency_task_threshold; /* disabled by default */
+/*
+ * Binder marks the UI threads of a top-app transaction as low_latency, but
+ * the threshold was 0 so walt_low_latency_task() was always false and the
+ * vruntime boost at wakeup never happened.  Enable it with the same 1ms
+ * value used by sysctl_sched_min_task_util_for_boost: an interrupted
+ * launcher animation is exactly the wakeup this is meant for.
+ */
+unsigned int sysctl_walt_low_latency_task_threshold = 51;
 #endif
 unsigned int sched_small_task_threshold = 102;
 __read_mostly unsigned int sysctl_sched_force_lb_enable = 1;

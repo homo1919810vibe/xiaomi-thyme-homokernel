@@ -59,9 +59,77 @@ show_one(sched_boost_on_input);
 store_one(sched_boost_on_input);
 cpu_boost_attr_rw(sched_boost_on_input);
 
+/*
+ * The vendor post-boot script writes these nodes.  Without them every write
+ * fails and the power-key boost never happens; a wakeup from the power key
+ * is the same kind of latency-sensitive path as a touch.
+ */
+static unsigned int sched_boost_on_powerkey_input;
+show_one(sched_boost_on_powerkey_input);
+store_one(sched_boost_on_powerkey_input);
+cpu_boost_attr_rw(sched_boost_on_powerkey_input);
+
+static unsigned int powerkey_input_boost_ms = 400;
+show_one(powerkey_input_boost_ms);
+store_one(powerkey_input_boost_ms);
+cpu_boost_attr_rw(powerkey_input_boost_ms);
+
+static unsigned int powerkey_input_boost_freq[NR_CPUS];
+static ssize_t show_powerkey_input_boost_freq(struct kobject *kobj,
+					      struct kobj_attribute *attr,
+					      char *buf)
+{
+	int cpu, cnt = 0;
+
+	for_each_possible_cpu(cpu)
+		cnt += snprintf(buf + cnt, PAGE_SIZE - cnt, "%d:%u ",
+				cpu, powerkey_input_boost_freq[cpu]);
+	cnt += snprintf(buf + cnt, PAGE_SIZE - cnt, "\n");
+	return cnt;
+}
+
+static ssize_t store_powerkey_input_boost_freq(struct kobject *kobj,
+					       struct kobj_attribute *attr,
+					       const char *buf, size_t count)
+{
+	int i, ntokens = 0;
+	unsigned int val, cpu;
+	const char *cp = buf;
+
+	while ((cp = strpbrk(cp + 1, " :")))
+		ntokens++;
+
+	if (!ntokens) {
+		if (sscanf(buf, "%u\n", &val) != 1)
+			return -EINVAL;
+		for_each_possible_cpu(i)
+			powerkey_input_boost_freq[i] = val;
+		return count;
+	}
+
+	if (!(ntokens % 2))
+		return -EINVAL;
+
+	cp = buf;
+	for (i = 0; i < ntokens; i += 2) {
+		if (sscanf(cp, "%u:%u", &cpu, &val) != 2)
+			return -EINVAL;
+		if (cpu >= num_possible_cpus())
+			return -EINVAL;
+		powerkey_input_boost_freq[cpu] = val;
+		cp = strnchr(cp, PAGE_SIZE - (cp - buf), ' ');
+		cp++;
+	}
+
+	return count;
+}
+cpu_boost_attr_rw(powerkey_input_boost_freq);
+
 static bool sched_boost_active;
 
 static struct delayed_work input_boost_rem;
+static struct work_struct powerkey_boost_work;
+static struct delayed_work powerkey_boost_rem;
 static u64 last_input_time;
 #define MIN_INPUT_INTERVAL (150 * USEC_PER_MSEC)
 
@@ -237,6 +305,46 @@ static void do_input_boost(struct work_struct *work)
 					msecs_to_jiffies(input_boost_ms));
 }
 
+static void do_powerkey_boost_rem(struct work_struct *work)
+{
+	unsigned int i;
+	struct cpu_sync *s;
+
+	/* Do not clear a boost that a touch is still holding. */
+	if (work_pending(&input_boost_work))
+		return;
+
+	for_each_possible_cpu(i) {
+		s = &per_cpu(sync_info, i);
+		s->input_boost_min = 0;
+	}
+	update_policy_online();
+}
+
+static void do_powerkey_boost(struct work_struct *work)
+{
+	unsigned int i, ret;
+	struct cpu_sync *s;
+
+	for_each_possible_cpu(i) {
+		s = &per_cpu(sync_info, i);
+		if (powerkey_input_boost_freq[i])
+			s->input_boost_min = powerkey_input_boost_freq[i];
+	}
+	update_policy_online();
+
+	if (sched_boost_on_powerkey_input > 0) {
+		ret = sched_set_boost(sched_boost_on_powerkey_input);
+		if (ret)
+			pr_err("cpu-boost: powerkey sched boost failed\n");
+		else
+			sched_boost_active = true;
+	}
+
+	queue_delayed_work(cpu_boost_wq, &powerkey_boost_rem,
+			   msecs_to_jiffies(powerkey_input_boost_ms));
+}
+
 static void cpuboost_input_event(struct input_handle *handle,
 		unsigned int type, unsigned int code, int value)
 {
@@ -248,6 +356,13 @@ static void cpuboost_input_event(struct input_handle *handle,
 	now = ktime_to_us(ktime_get());
 	if (now - last_input_time < MIN_INPUT_INTERVAL)
 		return;
+
+	/* A power-key wakeup is as latency sensitive as a touch. */
+	if (type == EV_KEY && code == KEY_POWER && value) {
+		queue_work(cpu_boost_wq, &powerkey_boost_work);
+		last_input_time = now;
+		return;
+	}
 
 	if (work_pending(&input_boost_work))
 		return;
@@ -339,6 +454,8 @@ static int cpu_boost_init(void)
 
 	INIT_WORK(&input_boost_work, do_input_boost);
 	INIT_DELAYED_WORK(&input_boost_rem, do_input_boost_rem);
+	INIT_WORK(&powerkey_boost_work, do_powerkey_boost);
+	INIT_DELAYED_WORK(&powerkey_boost_rem, do_powerkey_boost_rem);
 
 	for_each_possible_cpu(cpu) {
 		s = &per_cpu(sync_info, cpu);
@@ -363,6 +480,24 @@ static int cpu_boost_init(void)
 				&sched_boost_on_input_attr.attr);
 	if (ret)
 		pr_err("Failed to create sched_boost_on_input node: %d\n", ret);
+
+	ret = sysfs_create_file(cpu_boost_kobj,
+				&sched_boost_on_powerkey_input_attr.attr);
+	if (ret)
+		pr_err("Failed to create sched_boost_on_powerkey_input node: %d\n",
+		       ret);
+
+	ret = sysfs_create_file(cpu_boost_kobj,
+				&powerkey_input_boost_ms_attr.attr);
+	if (ret)
+		pr_err("Failed to create powerkey_input_boost_ms node: %d\n",
+		       ret);
+
+	ret = sysfs_create_file(cpu_boost_kobj,
+				&powerkey_input_boost_freq_attr.attr);
+	if (ret)
+		pr_err("Failed to create powerkey_input_boost_freq node: %d\n",
+		       ret);
 
 	ret = input_register_handler(&cpuboost_input_handler);
 	return 0;
