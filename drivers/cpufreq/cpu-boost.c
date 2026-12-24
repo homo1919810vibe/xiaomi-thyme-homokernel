@@ -62,12 +62,17 @@ cpu_boost_attr_rw(input_boost_ms);
 /*
  * On this device nothing writes sched_boost_on_input at boot (the vendor
  * script's line lives in a branch this target never takes), so an input
- * boost only raised the frequency floor: no core_ctl boost (a big core can
- * still be offlined) and no WALT frequency aggregation.  Default to the
- * full throttle boost so a touch also keeps the big cores online for the
- * duration of the animation.  1 == FULL_THROTTLE_BOOST in sched.h.
+ * boost only raised the frequency floor.
+ *
+ * 1 == FULL_THROTTLE_BOOST was used first, but that also sets the boost
+ * policy to SCHED_BOOST_ON_BIG, which makes every task in the system
+ * prefer the big cluster for as long as the boost lasts: a global
+ * placement change on every touch.  The core_ctl half of full throttle is
+ * a no-op here anyway (core_ctl never isolates pins when max_cpus equals
+ * the cluster size), so use 3 == RESTRAINED_BOOST instead: it only turns
+ * on WALT frequency aggregation for the burst and leaves placement alone.
  */
-static unsigned int sched_boost_on_input = 1;
+static unsigned int sched_boost_on_input = 3;
 show_one(sched_boost_on_input);
 store_one(sched_boost_on_input);
 cpu_boost_attr_rw(sched_boost_on_input);
@@ -138,7 +143,8 @@ static ssize_t store_powerkey_input_boost_freq(struct kobject *kobj,
 }
 cpu_boost_attr_rw(powerkey_input_boost_freq);
 
-static bool sched_boost_active;
+/* the boost type we currently hold a reference to, 0 when none */
+static int sched_boost_active;
 
 static struct delayed_work input_boost_rem;
 static struct work_struct powerkey_boost_work;
@@ -355,7 +361,10 @@ static void bb_ui_nice_restore(void)
 	int i;
 
 	for (i = 0; i < bb_ui_nr; i++) {
-		set_user_nice(bb_ui_saved[i].task, bb_ui_saved[i].saved);
+		/* a thread that died meanwhile keeps the nice until it exits */
+		if (!(bb_ui_saved[i].task->flags & PF_EXITING))
+			set_user_nice(bb_ui_saved[i].task,
+				      bb_ui_saved[i].saved);
 		put_task_struct(bb_ui_saved[i].task);
 	}
 	bb_ui_nr = 0;
@@ -379,10 +388,10 @@ static void do_input_boost_rem(struct work_struct *work)
 	update_policy_online();
 
 	if (sched_boost_active) {
-		ret = sched_set_boost(0);
+		ret = sched_set_boost(-sched_boost_active);
 		if (ret)
 			pr_err("cpu-boost: sched boost disable failed\n");
-		sched_boost_active = false;
+		sched_boost_active = 0;
 	}
 }
 
@@ -435,10 +444,6 @@ static void do_input_boost(struct work_struct *work)
 	unsigned int freqs[NR_CPUS];
 
 	cancel_delayed_work_sync(&input_boost_rem);
-	if (sched_boost_active) {
-		sched_set_boost(0);
-		sched_boost_active = false;
-	}
 
 	/* Set the input_boost_min for all CPUs in the system */
 	pr_debug("Setting input boost min for all CPUs\n");
@@ -451,13 +456,25 @@ static void do_input_boost(struct work_struct *work)
 	/* Update policies for all online CPUs */
 	update_policy_online();
 
-	/* Enable scheduler boost to migrate tasks to big cluster */
+	/*
+	 * Enable the scheduler boost only when it is not already held, and
+	 * release only what we enabled (-type decrements our own reference
+	 * instead of sched_boost_disable_all(), which would also drop a boost
+	 * someone else asked for).
+	 */
 	if (sched_boost_on_input > 0) {
-		ret = sched_set_boost(sched_boost_on_input);
-		if (ret)
-			pr_err("cpu-boost: sched boost enable failed\n");
-		else
-			sched_boost_active = true;
+		if (sched_boost_active != sched_boost_on_input) {
+			if (sched_boost_active)
+				sched_set_boost(-sched_boost_active);
+			ret = sched_set_boost(sched_boost_on_input);
+			if (ret)
+				pr_err("cpu-boost: sched boost enable failed\n");
+			else
+				sched_boost_active = sched_boost_on_input;
+		}
+	} else if (sched_boost_active) {
+		sched_set_boost(-sched_boost_active);
+		sched_boost_active = 0;
 	}
 
 	bb_ui_nice_boost();
@@ -488,6 +505,12 @@ static void do_powerkey_boost_rem(struct work_struct *work)
 		s->input_boost_min = 0;
 	}
 	update_policy_online();
+
+	if (sched_boost_active == sched_boost_on_powerkey_input &&
+	    sched_boost_active) {
+		sched_set_boost(-sched_boost_active);
+		sched_boost_active = 0;
+	}
 }
 
 static void do_powerkey_boost(struct work_struct *work)
@@ -499,12 +522,15 @@ static void do_powerkey_boost(struct work_struct *work)
 			input_boost_cluster_floor(i, powerkey_input_boost_freq);
 	update_policy_online();
 
-	if (sched_boost_on_powerkey_input > 0) {
+	if (sched_boost_on_powerkey_input > 0 &&
+	    sched_boost_active != sched_boost_on_powerkey_input) {
+		if (sched_boost_active)
+			sched_set_boost(-sched_boost_active);
 		ret = sched_set_boost(sched_boost_on_powerkey_input);
 		if (ret)
 			pr_err("cpu-boost: powerkey sched boost failed\n");
 		else
-			sched_boost_active = true;
+			sched_boost_active = sched_boost_on_powerkey_input;
 	}
 
 	queue_delayed_work(cpu_boost_wq, &powerkey_boost_rem,
