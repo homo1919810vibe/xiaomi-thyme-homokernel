@@ -3408,6 +3408,9 @@ static int dwc3_msm_vbus_notifier(struct notifier_block *nb,
 
 	dbg_event(0xFF, "extcon idx", enb->idx);
 	dev_dbg(mdwc->dev, "vbus:%ld event received\n", event);
+	dev_info(mdwc->dev, "vbus %s (edev idx %d, lpm %d, drd_state %d)\n",
+		 event ? "connected" : "disconnected", enb->idx,
+		 atomic_read(&dwc->in_lpm), mdwc->drd_state);
 	edev_name = extcon_get_edev_name(edev);
 	dbg_log_string("edev:%s\n", edev_name);
 
@@ -4588,6 +4591,7 @@ static int dwc3_otg_start_peripheral(struct dwc3_msm *mdwc, int on)
 {
 	struct dwc3 *dwc = platform_get_drvdata(mdwc->dwc3);
 
+	dev_info(mdwc->dev, "peripheral %s\n", on ? "bind" : "unbind");
 	pm_runtime_get_sync(mdwc->dev);
 	dbg_event(0xFF, "StrtGdgt gsync",
 		atomic_read(&mdwc->dev->power.usage_count));
