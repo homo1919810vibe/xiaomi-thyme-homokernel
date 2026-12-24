@@ -70,6 +70,9 @@ MODULE_PARM_DESC(dump_oops,
  */
 static atomic_t snapshot_wanted = ATOMIC_INIT(0);
 static DEFINE_MUTEX(snapshot_mutex);
+/* serialises the write side; separate from snapshot_mutex so a workqueue
+ * write cannot deadlock against a kmsg_dump() taken under snapshot_mutex */
+static DEFINE_MUTEX(mtdoops_write_mutex);
 static unsigned long snapshot_deadline;
 static void mtdoops_snapshot_work(struct work_struct *work);
 static DECLARE_DELAYED_WORK(snapshot_dwork, mtdoops_snapshot_work);
@@ -243,19 +246,31 @@ static void mtdoops_write(struct mtdoops_context *cxt, int panic)
 		printk(KERN_ERR "mtdoops: write failure at %ld (%td of %ld written), error %d\n",
 		       cxt->nextpage * record_size, retlen, record_size, ret);
 
-	/*
-	 * mtd0 is a block2mtd device: _block2mtd_write() only memset()s the
-	 * page cache page and marks it dirty.  Without a sync the record is
-	 * still in RAM when a PS_HOLD reset hits, which is exactly why the
-	 * snapshots taken in the last seconds never showed up after reboot.
-	 */
-	if (!panic)
-		mtd_sync(mtd);
-
 	mark_page_used(cxt, cxt->nextpage);
 	memset(cxt->oops_buf, 0xff, record_size);
 
 	mtdoops_inc_counter(cxt);
+}
+
+/*
+ * mtd0 is a block2mtd device: _block2mtd_write() only memsets the page
+ * cache page and marks it dirty.  Sync after the write, otherwise a record
+ * written in the last seconds before a PS_HOLD reset is still in RAM.
+ *
+ * mtd_sync() -> sync_blockdev() -> filemap_write_and_wait() sleeps, and
+ * kmsg_dump() calls the dumper inside rcu_read_lock(), so the sync has to
+ * happen outside the dump callback - from a workqueue with a sleepable
+ * context.  Writing there too keeps the ordering write-then-sync.
+ */
+static void mtdoops_write_and_sync(struct mtdoops_context *cxt)
+{
+	if (!cxt->mtd)
+		return;
+
+	mutex_lock(&mtdoops_write_mutex);
+	mtdoops_write(cxt, 0);
+	mtd_sync(cxt->mtd);
+	mutex_unlock(&mtdoops_write_mutex);
 }
 
 static void mtdoops_workfunc_write(struct work_struct *work)
@@ -263,7 +278,7 @@ static void mtdoops_workfunc_write(struct work_struct *work)
 	struct mtdoops_context *cxt =
 			container_of(work, struct mtdoops_context, work_write);
 
-	mtdoops_write(cxt, 0);
+	mtdoops_write_and_sync(cxt);
 }
 
 static void find_next_position(struct mtdoops_context *cxt)
@@ -334,13 +349,14 @@ static void mtdoops_do_dump(struct kmsg_dumper *dumper,
 			     record_size - MTDOOPS_HEADER_SIZE, NULL);
 
 	if (reason != KMSG_DUMP_OOPS) {
-		/* Panics must be written immediately */
+		/* Panics must be written immediately (no sync: cannot sleep) */
 		mtdoops_write(cxt, 1);
-	} else if (atomic_read(&snapshot_wanted)) {
-		/* our own snapshot: write it now, no second workqueue hop */
-		mtdoops_write(cxt, 0);
 	} else {
-		/* For other cases, schedule work to write it "nicely" */
+		/*
+		 * Anything else - including our own snapshot - is written and
+		 * synced from the workqueue: kmsg_dump() holds rcu_read_lock()
+		 * and mtd_sync() sleeps.
+		 */
 		schedule_work(&cxt->work_write);
 	}
 }
