@@ -482,16 +482,18 @@ module_param_named(snapshot_ms, pstore_snapshot_ms, ulong, 0644);
 MODULE_PARM_DESC(snapshot_ms,
 		 "periodically snapshot the kernel log into the backend (0 = off)");
 
+static void pstore_snapshot_work(struct work_struct *work);
+
+static DECLARE_DELAYED_WORK(pstore_snapshot, pstore_snapshot_work);
+
 static void pstore_snapshot_work(struct work_struct *work)
 {
 	kmsg_dump(KMSG_DUMP_OOPS);
 
 	if (pstore_snapshot_ms)
-		schedule_delayed_work(&pstore_snapshot_work,
+		schedule_delayed_work(&pstore_snapshot,
 				      msecs_to_jiffies(pstore_snapshot_ms));
 }
-
-static DECLARE_DELAYED_WORK(pstore_snapshot, pstore_snapshot_work);
 
 /*
  * Register with kmsg_dump to save last part of console log on panic.
