@@ -11,6 +11,7 @@
 #include <linux/io.h>
 #include <linux/ipc_logging.h>
 #include <linux/kernel.h>
+#include <linux/jiffies.h>
 #include <linux/list.h>
 #include <linux/of.h>
 #include <linux/of_irq.h>
@@ -448,6 +449,7 @@ done_write:
  */
 int rpmh_rsc_send_data(struct rsc_drv *drv, const struct tcs_request *msg)
 {
+	unsigned long timeout;
 	int ret;
 
 	if (!msg || !msg->cmds || !msg->num_cmds ||
@@ -456,6 +458,15 @@ int rpmh_rsc_send_data(struct rsc_drv *drv, const struct tcs_request *msg)
 		return -EINVAL;
 	}
 
+	/*
+	 * Retry while the hardware says busy, but do not spin forever: the
+	 * busy flag is cleared by the DRV interrupt and if that never comes
+	 * this loop is a hard hang that only a watchdog bite ends.  The log
+	 * is ratelimited to 10 lines / 5 s, so the ~1.5 s runs of "TCS Busy"
+	 * seen here are actually tens of thousands of 10us retries; give up
+	 * after 10 s and let the caller see -EBUSY.
+	 */
+	timeout = jiffies + msecs_to_jiffies(10000);
 	do {
 		ret = tcs_write(drv, msg);
 		if (ret == -EBUSY) {
@@ -463,6 +474,8 @@ int rpmh_rsc_send_data(struct rsc_drv *drv, const struct tcs_request *msg)
 					    drv->name, msg->cmds[0].addr);
 			udelay(10);
 		}
+		if (!time_before(jiffies, timeout))
+			break;
 	} while (ret == -EBUSY);
 
 	return ret;
