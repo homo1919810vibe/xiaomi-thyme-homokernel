@@ -58,7 +58,15 @@ show_one(input_boost_ms);
 store_one(input_boost_ms);
 cpu_boost_attr_rw(input_boost_ms);
 
-static unsigned int sched_boost_on_input;
+/*
+ * On this device nothing writes sched_boost_on_input at boot (the vendor
+ * script's line lives in a branch this target never takes), so an input
+ * boost only raised the frequency floor: no core_ctl boost (a big core can
+ * still be offlined) and no WALT frequency aggregation.  Default to the
+ * full throttle boost so a touch also keeps the big cores online for the
+ * duration of the animation.  1 == FULL_THROTTLE_BOOST in sched.h.
+ */
+static unsigned int sched_boost_on_input = 1;
 show_one(sched_boost_on_input);
 store_one(sched_boost_on_input);
 cpu_boost_attr_rw(sched_boost_on_input);
@@ -264,6 +272,8 @@ static void update_policy_online(void)
  */
 #define BBG_UI_COMM_SYSTEMUI	"systemui"
 #define BBG_UI_COMM_LAUNCHER	"miui.home"
+/* SurfaceFlinger runs the composition of the same animation (40 threads). */
+#define BBG_UI_COMM_SURFACEFLINGER "surfaceflinger"
 #define BBG_UI_NICE		(-10)
 #define BBG_UI_MAX_SAVED	512
 
@@ -278,7 +288,8 @@ static bool bb_ui_comm_matches(const struct task_struct *p)
 	const char *comm = p->comm;
 
 	return strstr(comm, BBG_UI_COMM_SYSTEMUI) ||
-	       strstr(comm, BBG_UI_COMM_LAUNCHER);
+	       strstr(comm, BBG_UI_COMM_LAUNCHER) ||
+	       strstr(comm, BBG_UI_COMM_SURFACEFLINGER);
 }
 
 static void bb_ui_nice_boost(void)
@@ -355,7 +366,7 @@ static void do_input_boost_rem(struct work_struct *work)
 #define INPUT_BOOST_CLUSTER_FLOOR_PCT 60
 
 /* Long enough to cover an app-launch or gesture animation. */
-#define INPUT_BOOST_MIN_MS 250
+#define INPUT_BOOST_MIN_MS 300
 
 static void input_boost_set_floor(unsigned int cpu)
 {
