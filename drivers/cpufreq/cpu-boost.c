@@ -15,6 +15,7 @@
 #include <linux/time.h>
 #include <linux/sysfs.h>
 #include <linux/string.h>
+#include <linux/cpumask.h>
 #include <linux/cred.h>
 #include <linux/uidgid.h>
 #include <linux/sched/signal.h>
@@ -292,14 +293,36 @@ static bool bb_ui_comm_matches(const struct task_struct *p)
 	       strstr(comm, BBG_UI_COMM_SURFACEFLINGER);
 }
 
+/*
+ * Only the threads that actually draw the animation deserve the head start.
+ * Boosting every thread of the three processes (354 of them, most of them
+ * binder pools, io workers, plugin loaders, trackers) put all of that ahead
+ * of the app that is being opened.
+ */
+static bool bb_ui_thread_matches(struct task_struct *p, struct task_struct *t)
+{
+	const char *c = t->comm;
+
+	if (t == p)			/* main thread */
+		return true;
+	if (strstr(c, "Render") || strstr(c, "Anim"))
+		return true;
+	if (strstr(c, "surfaceflinger") || strstr(c, "wmshell"))
+		return true;
+	if (strstr(c, "hwui") || strstr(c, "raster"))
+		return true;
+	if (!strcmp(c, "1.ui"))		/* launcher UI thread */
+		return true;
+
+	return false;
+}
+
 static void bb_ui_nice_boost(void)
 {
 	struct task_struct *p, *t;
-	int i;
+	int i, n;
 
-	if (bb_ui_nr)
-		return;
-
+	/* Rescan every time: a render or animation thread may be new. */
 	rcu_read_lock();
 	for_each_process_thread(p, t) {
 		if (bb_ui_nr >= BBG_UI_MAX_SAVED)
@@ -307,6 +330,13 @@ static void bb_ui_nice_boost(void)
 		if (t->flags & PF_KTHREAD)
 			continue;
 		if (!bb_ui_comm_matches(p))
+			continue;
+		if (!bb_ui_thread_matches(p, t))
+			continue;
+		for (n = 0; n < bb_ui_nr; n++)
+			if (bb_ui_saved[n].task == t)
+				break;
+		if (n < bb_ui_nr)
 			continue;
 
 		get_task_struct(t);
@@ -363,32 +393,46 @@ static void do_input_boost_rem(struct work_struct *work)
  * wakeup sits behind whatever is already scaling up.  For any cluster the
  * script left at 0, use a fraction of its maximum as the boost floor.
  */
-#define INPUT_BOOST_CLUSTER_FLOOR_PCT 60
+#define INPUT_BOOST_CLUSTER_FLOOR_PCT 70
 
 /* Long enough to cover an app-launch or gesture animation. */
 #define INPUT_BOOST_MIN_MS 300
 
-static void input_boost_set_floor(unsigned int cpu)
+/*
+ * The boost floor is a per-cluster value, not a per-CPU one: cpufreq keeps
+ * one policy per cluster and boost_adjust_notify() only reads the policy's
+ * first CPU.  Use the highest value programmed for any CPU of the cluster
+ * (the vendor script sets cpu6 and cpu7 for the power-key table, not cpu4),
+ * and only fall back to a fraction of the cluster maximum when the whole
+ * cluster was left at 0.
+ */
+static unsigned int input_boost_cluster_floor(unsigned int cpu,
+					      const unsigned int *freqs)
 {
-	struct cpu_sync *s = &per_cpu(sync_info, cpu);
-	struct cpufreq_policy *policy;
-	unsigned int floor;
+	struct cpufreq_policy *policy = cpufreq_cpu_get_raw(cpu);
+	unsigned int best = 0;
+	int i;
 
-	if (s->input_boost_freq)
-		return;
+	if (!policy)
+		return 0;
 
-	policy = cpufreq_cpu_get_raw(cpu);
-	if (!policy || !policy->cpuinfo.max_freq)
-		return;
+	for_each_cpu(i, policy->cpus)
+		best = max(best, freqs[i]);
 
-	floor = policy->cpuinfo.max_freq * INPUT_BOOST_CLUSTER_FLOOR_PCT / 100;
-	s->input_boost_min = floor;
+	if (best)
+		return best;
+
+	if (policy->cpuinfo.max_freq)
+		return policy->cpuinfo.max_freq *
+		       INPUT_BOOST_CLUSTER_FLOOR_PCT / 100;
+
+	return 0;
 }
 
 static void do_input_boost(struct work_struct *work)
 {
 	unsigned int i, ret, boost_ms;
-	struct cpu_sync *i_sync_info;
+	unsigned int freqs[NR_CPUS];
 
 	cancel_delayed_work_sync(&input_boost_rem);
 	if (sched_boost_active) {
@@ -398,12 +442,11 @@ static void do_input_boost(struct work_struct *work)
 
 	/* Set the input_boost_min for all CPUs in the system */
 	pr_debug("Setting input boost min for all CPUs\n");
-	for_each_possible_cpu(i) {
-		i_sync_info = &per_cpu(sync_info, i);
-		i_sync_info->input_boost_min = i_sync_info->input_boost_freq;
-	}
 	for_each_possible_cpu(i)
-		input_boost_set_floor(i);
+		freqs[i] = per_cpu(sync_info, i).input_boost_freq;
+	for_each_possible_cpu(i)
+		per_cpu(sync_info, i).input_boost_min =
+			input_boost_cluster_floor(i, freqs);
 
 	/* Update policies for all online CPUs */
 	update_policy_online();
@@ -450,18 +493,10 @@ static void do_powerkey_boost_rem(struct work_struct *work)
 static void do_powerkey_boost(struct work_struct *work)
 {
 	unsigned int i, ret;
-	struct cpu_sync *s;
 
-	for_each_possible_cpu(i) {
-		s = &per_cpu(sync_info, i);
-		if (powerkey_input_boost_freq[i])
-			s->input_boost_min = powerkey_input_boost_freq[i];
-	}
-	for_each_possible_cpu(i) {
-		s = &per_cpu(sync_info, i);
-		if (!s->input_boost_min)
-			input_boost_set_floor(i);
-	}
+	for_each_possible_cpu(i)
+		per_cpu(sync_info, i).input_boost_min =
+			input_boost_cluster_floor(i, powerkey_input_boost_freq);
 	update_policy_online();
 
 	if (sched_boost_on_powerkey_input > 0) {
