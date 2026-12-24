@@ -500,7 +500,8 @@ cfg_set \
 # comes up.  thyme ships that part, so turn it on for both targets.
 cfg_set \
     'CONFIG_CNSS_QCA6390=y' \
-    'CONFIG_ZRAM_WRITEBACK=y'
+    'CONFIG_ZRAM_WRITEBACK=y' \
+    'CONFIG_ZRAM_DEDUP=y'
 
 # Identify the build. Keep LOCALVERSION_AUTO so the version carries the git
 # short hash, but version the tree-scoped suffix off: the KernelSU checkout and

@@ -14,6 +14,7 @@
 #include <linux/input.h>
 #include <linux/time.h>
 #include <linux/sysfs.h>
+#include <linux/string.h>
 #include <linux/cred.h>
 #include <linux/uidgid.h>
 #include <linux/sched/signal.h>
@@ -255,20 +256,30 @@ static void update_policy_online(void)
  * The system UI and the launcher own the gesture animation itself.  The app
  * that has just been interrupted is still runnable for a moment and competes
  * with them for the same CPUs, so while an input boost is in flight give
- * those two UIDs a nice head start and drop it again when the boost expires.
- * nice values are per-thread; walk every thread so the render thread is
- * covered as well.
+ * their threads a nice head start and drop it again when the boost expires.
+ *
+ * Match on the thread group leader's comm, not on the UID: uid 1000 also
+ * owns system_server, surfaceflinger and dozens of vendor daemons, and
+ * boosting all of those (~1500 threads) starves everything else.
  */
-#define BBG_UI_UID_SYSTEM	1000	/* systemui runs as u0_a0 */
-#define BBG_UI_UID_LAUNCHER	10140	/* com.miui.home */
+#define BBG_UI_COMM_SYSTEMUI	"systemui"
+#define BBG_UI_COMM_LAUNCHER	"miui.home"
 #define BBG_UI_NICE		(-10)
-#define BBG_UI_MAX_SAVED	64
+#define BBG_UI_MAX_SAVED	512
 
 static struct {
 	struct task_struct *task;
 	int saved;
 } bb_ui_saved[BBG_UI_MAX_SAVED];
 static int bb_ui_nr;
+
+static bool bb_ui_comm_matches(const struct task_struct *p)
+{
+	const char *comm = p->comm;
+
+	return strstr(comm, BBG_UI_COMM_SYSTEMUI) ||
+	       strstr(comm, BBG_UI_COMM_LAUNCHER);
+}
 
 static void bb_ui_nice_boost(void)
 {
@@ -280,15 +291,11 @@ static void bb_ui_nice_boost(void)
 
 	rcu_read_lock();
 	for_each_process_thread(p, t) {
-		unsigned int uid;
-
 		if (bb_ui_nr >= BBG_UI_MAX_SAVED)
 			break;
 		if (t->flags & PF_KTHREAD)
 			continue;
-
-		uid = task_uid(p).val;
-		if (uid != BBG_UI_UID_SYSTEM && uid != BBG_UI_UID_LAUNCHER)
+		if (!bb_ui_comm_matches(p))
 			continue;
 
 		get_task_struct(t);
