@@ -26,6 +26,7 @@
 #include <linux/cpu.h>
 #include <linux/cpumask.h>
 #include <linux/cpuset.h>
+#include <linux/cred.h>
 #include <linux/err.h>
 #include <linux/errno.h>
 #include <linux/file.h>
@@ -58,6 +59,7 @@
 #include <linux/backing-dev.h>
 #include <linux/sort.h>
 #include <linux/oom.h>
+#include <linux/topology.h>
 #include <linux/sched/isolation.h>
 #include <linux/uaccess.h>
 #include <linux/atomic.h>
@@ -1547,6 +1549,74 @@ static void cpuset_cancel_attach(struct cgroup_taskset *tset)
  */
 static cpumask_var_t cpus_attach;
 
+/*
+ * An app that loses the big cores is on its way out of the foreground: the
+ * UI has moved it into a cpuset that only has the little cluster.  The
+ * freeze that follows comes later, from userspace, and until then the
+ * process can still run - on the little cores, where the UI threads of the
+ * app that was just opened are running too.  While such a process is kept
+ * off the big cores, drop its scheduling weight so it yields the little
+ * cores to the UI, and put it back once it gets the big cores again.
+ *
+ * Only app uids are touched: system daemons share these cpusets.
+ */
+#define CPUSET_DEMOTE_NICE	10
+#define CPUSET_APP_UID_MIN	10000
+
+static bool cpuset_mask_has_big_core(const struct cpumask *mask)
+{
+	unsigned long min_cap = ULONG_MAX;
+	int cpu;
+
+	for_each_possible_cpu(cpu) {
+		unsigned long cap = arch_scale_cpu_capacity(NULL, cpu);
+
+		if (cap < min_cap)
+			min_cap = cap;
+	}
+
+	for_each_cpu(cpu, mask) {
+		if (arch_scale_cpu_capacity(NULL, cpu) > min_cap)
+			return true;
+	}
+
+	return false;
+}
+
+static void cpuset_demote_lost_big_cores(struct cgroup_taskset *tset)
+{
+	struct cpuset *oldcs = cpuset_attach_old_cs;
+	struct cgroup_subsys_state *css;
+	struct task_struct *task;
+	struct cpuset *cs;
+	bool had_big, has_big;
+
+	cgroup_taskset_first(tset, &css);
+	cs = css_cs(css);
+
+	had_big = cpuset_mask_has_big_core(oldcs->effective_cpus);
+	has_big = cpuset_mask_has_big_core(cs->effective_cpus);
+	if (had_big == has_big)
+		return;
+
+	cgroup_taskset_for_each(task, css, tset) {
+		kuid_t kuid = task_uid(task);
+
+		if (task->flags & PF_KTHREAD)
+			continue;
+		if (!uid_valid(kuid) ||
+		    from_kuid(&init_user_ns, kuid) < CPUSET_APP_UID_MIN)
+			continue;
+
+		if (has_big) {
+			if (task_nice(task) == CPUSET_DEMOTE_NICE)
+				set_user_nice(task, 0);
+		} else if (task_nice(task) == 0) {
+			set_user_nice(task, CPUSET_DEMOTE_NICE);
+		}
+	}
+}
+
 static void cpuset_attach(struct cgroup_taskset *tset)
 {
 	/* static buf protected by cpuset_mutex */
@@ -1581,6 +1651,8 @@ static void cpuset_attach(struct cgroup_taskset *tset)
 		cpuset_change_task_nodemask(task, &cpuset_attach_nodemask_to);
 		cpuset_update_task_spread_flag(cs, task);
 	}
+
+	cpuset_demote_lost_big_cores(tset);
 
 	/*
 	 * Change mm for all threadgroup leaders. This is expensive and may
