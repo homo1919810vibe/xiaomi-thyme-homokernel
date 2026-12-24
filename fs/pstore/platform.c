@@ -477,7 +477,12 @@ static struct kmsg_dumper pstore_dumper = {
  * copy in the ramoops dump zone, which survives the reset and shows up as
  * dmesg-ramoops-* on the next boot.
  */
-static unsigned long pstore_snapshot_ms = 2000;
+/*
+ * The ramoops DRAM region on this device does not survive a reset (every
+ * zone reports 0 bytes on the next boot), so the RAM snapshot is useless:
+ * keep it off to stop it competing with the flash based mtdoops snapshot.
+ */
+static unsigned long pstore_snapshot_ms;
 module_param_named(snapshot_ms, pstore_snapshot_ms, ulong, 0644);
 MODULE_PARM_DESC(snapshot_ms,
 		 "periodically snapshot the kernel log into the backend (0 = off)");

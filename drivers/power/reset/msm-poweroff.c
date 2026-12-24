@@ -587,6 +587,10 @@ static void deassert_ps_hold(void)
 		.arginfo = SCM_ARGS(1),
 	};
 
+	/* if the kernel itself drops PS_HOLD, say so before the lights go out */
+	pr_emerg("msm-poweroff: deasserting PS_HOLD\n");
+	dump_stack();
+
 	if (scm_deassert_ps_hold_supported) {
 		/* This call will be available on ARMv8 only */
 		scm_call2_atomic(SCM_SIP_FNID(SCM_SVC_PWR,

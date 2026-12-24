@@ -242,6 +242,16 @@ static void mtdoops_write(struct mtdoops_context *cxt, int panic)
 	if (retlen != record_size || ret < 0)
 		printk(KERN_ERR "mtdoops: write failure at %ld (%td of %ld written), error %d\n",
 		       cxt->nextpage * record_size, retlen, record_size, ret);
+
+	/*
+	 * mtd0 is a block2mtd device: _block2mtd_write() only memset()s the
+	 * page cache page and marks it dirty.  Without a sync the record is
+	 * still in RAM when a PS_HOLD reset hits, which is exactly why the
+	 * snapshots taken in the last seconds never showed up after reboot.
+	 */
+	if (!panic)
+		mtd_sync(mtd);
+
 	mark_page_used(cxt, cxt->nextpage);
 	memset(cxt->oops_buf, 0xff, record_size);
 
@@ -326,6 +336,9 @@ static void mtdoops_do_dump(struct kmsg_dumper *dumper,
 	if (reason != KMSG_DUMP_OOPS) {
 		/* Panics must be written immediately */
 		mtdoops_write(cxt, 1);
+	} else if (atomic_read(&snapshot_wanted)) {
+		/* our own snapshot: write it now, no second workqueue hop */
+		mtdoops_write(cxt, 0);
 	} else {
 		/* For other cases, schedule work to write it "nicely" */
 		schedule_work(&cxt->work_write);
@@ -358,10 +371,52 @@ void mtdoops_snapshot(void)
 	if (!oops_cxt.mtd)
 		return;
 
+	pr_info("mtdoops: snapshot trigger\n");
 	snapshot_deadline = jiffies + msecs_to_jiffies(snapshot_window_ms);
 	schedule_delayed_work(&snapshot_dwork, 0);
 }
 EXPORT_SYMBOL_GPL(mtdoops_snapshot);
+
+/*
+ * Safety net: the event triggers evidently did not start a burst on long
+ * uptimes, so refresh the record on a plain timer as well.  A snapshot is
+ * 256 KiB of text, which is a few seconds of log.
+ */
+static unsigned int heartbeat_ms = 2000;
+module_param(heartbeat_ms, uint, 0644);
+MODULE_PARM_DESC(heartbeat_ms,
+		 "refresh the snapshot this often even without a trigger (0 = off)");
+
+static void mtdoops_heartbeat_work(struct work_struct *work);
+static DECLARE_DELAYED_WORK(heartbeat_dwork, mtdoops_heartbeat_work);
+
+static void mtdoops_heartbeat_work(struct work_struct *work)
+{
+	if (!heartbeat_ms)
+		return;
+
+	if (oops_cxt.mtd && mutex_trylock(&snapshot_mutex)) {
+		atomic_set(&snapshot_wanted, 1);
+		kmsg_dump(KMSG_DUMP_OOPS);
+		atomic_set(&snapshot_wanted, 0);
+		mutex_unlock(&snapshot_mutex);
+	}
+	schedule_delayed_work(&heartbeat_dwork,
+			      msecs_to_jiffies(heartbeat_ms));
+}
+
+/* echo 1 > /sys/module/mtdoops/parameters/snapshot_now to test by hand */
+static int snapshot_now;
+static int snapshot_now_set(const char *val, const struct kernel_param *kp)
+{
+	mtdoops_snapshot();
+	return 0;
+}
+static const struct kernel_param_ops snapshot_now_ops = {
+	.set = snapshot_now_set,
+	.get = param_get_int,
+};
+module_param_cb(snapshot_now, &snapshot_now_ops, &snapshot_now, 0644);
 
 static void mtdoops_notify_add(struct mtd_info *mtd)
 {
@@ -415,6 +470,9 @@ static void mtdoops_notify_add(struct mtd_info *mtd)
 	cxt->oops_pages = (int)mtd->size / record_size;
 	find_next_position(cxt);
 	printk(KERN_INFO "mtdoops: Attached to MTD device %d\n", mtd->index);
+	if (heartbeat_ms)
+		schedule_delayed_work(&heartbeat_dwork,
+				      msecs_to_jiffies(heartbeat_ms));
 }
 
 static void mtdoops_notify_remove(struct mtd_info *mtd)
@@ -427,6 +485,7 @@ static void mtdoops_notify_remove(struct mtd_info *mtd)
 	if (kmsg_dump_unregister(&cxt->dump) < 0)
 		printk(KERN_WARNING "mtdoops: could not unregister kmsg_dumper\n");
 
+	cancel_delayed_work_sync(&heartbeat_dwork);
 	cxt->mtd = NULL;
 	flush_work(&cxt->work_erase);
 	flush_work(&cxt->work_write);
