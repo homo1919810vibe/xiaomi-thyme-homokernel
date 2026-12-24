@@ -281,7 +281,12 @@ static void update_policy_online(void)
 #define BBG_UI_COMM_LAUNCHER	"miui.home"
 /* SurfaceFlinger runs the composition of the same animation (40 threads). */
 #define BBG_UI_COMM_SURFACEFLINGER "surfaceflinger"
-#define BBG_UI_NICE		(-10)
+/*
+ * nice -5 is 3x the weight of nice 0: enough to win the first frame of an
+ * animation without starving the app that is being opened.  (-10, 9x, was
+ * tried and felt too intrusive for normal background work.)
+ */
+#define BBG_UI_NICE		(-5)
 #define BBG_UI_MAX_SAVED	512
 
 static struct {
@@ -402,10 +407,13 @@ static void do_input_boost_rem(struct work_struct *work)
  * wakeup sits behind whatever is already scaling up.  For any cluster the
  * script left at 0, use a fraction of its maximum as the boost floor.
  */
-#define INPUT_BOOST_CLUSTER_FLOOR_PCT 70
+#define INPUT_BOOST_CLUSTER_FLOOR_PCT 60
 
-/* Long enough to cover an app-launch or gesture animation. */
-#define INPUT_BOOST_MIN_MS 300
+/*
+ * The vendor script sets 120ms.  Keep the boost for one animation, but not
+ * longer: anything beyond 250ms would hold the boost into normal use.
+ */
+#define INPUT_BOOST_MIN_MS 250
 
 /*
  * The boost floor is a per-cluster value, not a per-CPU one: cpufreq keeps
