@@ -3383,6 +3383,10 @@ static void check_for_sdp_connection(struct work_struct *w)
 
 #define DP_PULSE_WIDTH_MSEC 200
 
+/* Write the current log to the oops partition: the last thing before a
+ * PS_HOLD hard reset survives there, unlike the ramoops DRAM region. */
+extern void mtdoops_snapshot(void);
+
 static int dwc3_msm_vbus_notifier(struct notifier_block *nb,
 	unsigned long event, void *ptr)
 {
@@ -3411,6 +3415,7 @@ static int dwc3_msm_vbus_notifier(struct notifier_block *nb,
 	dev_info(mdwc->dev, "vbus %s (edev idx %d, lpm %d, drd_state %d)\n",
 		 event ? "connected" : "disconnected", enb->idx,
 		 atomic_read(&dwc->in_lpm), mdwc->drd_state);
+	mtdoops_snapshot();
 	edev_name = extcon_get_edev_name(edev);
 	dbg_log_string("edev:%s\n", edev_name);
 
@@ -4592,6 +4597,7 @@ static int dwc3_otg_start_peripheral(struct dwc3_msm *mdwc, int on)
 	struct dwc3 *dwc = platform_get_drvdata(mdwc->dwc3);
 
 	dev_info(mdwc->dev, "peripheral %s\n", on ? "bind" : "unbind");
+	mtdoops_snapshot();
 	pm_runtime_get_sync(mdwc->dev);
 	dbg_event(0xFF, "StrtGdgt gsync",
 		atomic_read(&mdwc->dev->power.usage_count));

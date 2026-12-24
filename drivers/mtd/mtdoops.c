@@ -32,6 +32,8 @@
 #include <linux/interrupt.h>
 #include <linux/mtd/mtd.h>
 #include <linux/kmsg_dump.h>
+#include <linux/mutex.h>
+#include <linux/jiffies.h>
 
 /* Maximum MTD partition size */
 /* Xiaomi's block2mtd pstore partition is 16 MiB; their driver allows it. */
@@ -54,6 +56,17 @@ static int dump_oops = 1;
 module_param(dump_oops, int, 0600);
 MODULE_PARM_DESC(dump_oops,
 		"set to 1 to dump oopses, 0 to only dump panics (default 1)");
+
+/*
+ * On-demand snapshot: the vendor kernel only writes to the oops partition on
+ * a panic, and on this device the ramoops DRAM region does not survive a
+ * reset (every zone reports 0 bytes on the next boot), so a PS_HOLD hard
+ * reset leaves nothing behind.  Let interesting events ask for a log
+ * snapshot to be stored in the oops partition instead.
+ */
+static atomic_t snapshot_wanted = ATOMIC_INIT(0);
+static DEFINE_MUTEX(snapshot_mutex);
+static unsigned long snapshot_last;
 
 static struct mtdoops_context {
 	struct kmsg_dumper dump;
@@ -287,8 +300,9 @@ static void mtdoops_do_dump(struct kmsg_dumper *dumper,
 	struct mtdoops_context *cxt = container_of(dumper,
 			struct mtdoops_context, dump);
 
-	/* Only dump oopses if dump_oops is set */
-	if (reason == KMSG_DUMP_OOPS && !dump_oops)
+	/* Only dump oopses if dump_oops is set, or if we asked for it */
+	if (reason == KMSG_DUMP_OOPS && !dump_oops &&
+	    !atomic_read(&snapshot_wanted))
 		return;
 
 	kmsg_dump_get_buffer(dumper, true, cxt->oops_buf + MTDOOPS_HEADER_SIZE,
@@ -302,6 +316,32 @@ static void mtdoops_do_dump(struct kmsg_dumper *dumper,
 		schedule_work(&cxt->work_write);
 	}
 }
+
+/**
+ * mtdoops_snapshot - store the current kernel log in the oops partition
+ *
+ * Cheap enough for an event path, and rate limited so a burst of USB
+ * attach/detach events cannot flood the partition.
+ */
+void mtdoops_snapshot(void)
+{
+	if (!oops_cxt.mtd)
+		return;
+
+	if (!mutex_trylock(&snapshot_mutex))
+		return;
+	if (time_before(jiffies, snapshot_last + HZ / 2)) {
+		mutex_unlock(&snapshot_mutex);
+		return;
+	}
+	snapshot_last = jiffies;
+
+	atomic_set(&snapshot_wanted, 1);
+	kmsg_dump(KMSG_DUMP_OOPS);
+	atomic_set(&snapshot_wanted, 0);
+	mutex_unlock(&snapshot_mutex);
+}
+EXPORT_SYMBOL_GPL(mtdoops_snapshot);
 
 static void mtdoops_notify_add(struct mtd_info *mtd)
 {
