@@ -618,6 +618,8 @@ static int ramoops_init_przs(const char *name,
 			kfree(prz_ar);
 			goto fail;
 		}
+		pr_info("ramoops: zone %s[%d] keeps %zu byte(s) from the previous boot\n",
+			name, i, persistent_ram_old_size(prz_ar[i]));
 		*paddr += zone_sz;
 	}
 
@@ -653,6 +655,14 @@ static int ramoops_init_prz(const char *name,
 			name, sz, (unsigned long long)*paddr, err);
 		return err;
 	}
+
+	/*
+	 * Report what the previous boot left in this zone.  If a hard reset
+	 * wiped the DRAM there will be nothing here and the answer is "0",
+	 * which tells us the snapshot path cannot work on this device.
+	 */
+	pr_info("ramoops: zone %s keeps %zu byte(s) from the previous boot\n",
+		name, persistent_ram_old_size(*prz));
 
 	persistent_ram_zap(*prz);
 

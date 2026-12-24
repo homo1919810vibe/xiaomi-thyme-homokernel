@@ -94,7 +94,11 @@ static char *big_oops_buf;
 static size_t big_oops_buf_sz;
 
 /* How much of the console log to snapshot */
-unsigned long kmsg_bytes = PSTORE_DEFAULT_KMSG_BYTES;
+/*
+ * The default 10 KiB tail is too small for the periodic snapshot: keep
+ * 64 KiB so the last seconds of log before a hard reset survive.
+ */
+unsigned long kmsg_bytes = 64 * 1024;
 
 void pstore_set_kmsg_bytes(int bytes)
 {
@@ -467,6 +471,29 @@ static struct kmsg_dumper pstore_dumper = {
 };
 
 /*
+ * A hard reset (PS_HOLD / watchdog bite) never reaches panic or oops, so
+ * kmsg_dump() is never called and the last log is lost with the DRAM.
+ * Snapshot the tail of the log periodically instead: that keeps a recent
+ * copy in the ramoops dump zone, which survives the reset and shows up as
+ * dmesg-ramoops-* on the next boot.
+ */
+static unsigned long pstore_snapshot_ms = 2000;
+module_param_named(snapshot_ms, pstore_snapshot_ms, ulong, 0644);
+MODULE_PARM_DESC(snapshot_ms,
+		 "periodically snapshot the kernel log into the backend (0 = off)");
+
+static void pstore_snapshot_work(struct work_struct *work)
+{
+	kmsg_dump(KMSG_DUMP_OOPS);
+
+	if (pstore_snapshot_ms)
+		schedule_delayed_work(&pstore_snapshot_work,
+				      msecs_to_jiffies(pstore_snapshot_ms));
+}
+
+static DECLARE_DELAYED_WORK(pstore_snapshot, pstore_snapshot_work);
+
+/*
  * Register with kmsg_dump to save last part of console log on panic.
  */
 static void pstore_register_kmsg(void)
@@ -592,8 +619,12 @@ int pstore_register(struct pstore_info *psi)
 	if (pstore_is_mounted())
 		pstore_get_records(0);
 
-	if (psi->flags & PSTORE_FLAGS_DMESG)
+	if (psi->flags & PSTORE_FLAGS_DMESG) {
 		pstore_register_kmsg();
+		if (pstore_snapshot_ms)
+			schedule_delayed_work(&pstore_snapshot,
+					msecs_to_jiffies(pstore_snapshot_ms));
+	}
 	if (psi->flags & PSTORE_FLAGS_CONSOLE)
 		pstore_register_console();
 	if (psi->flags & PSTORE_FLAGS_FTRACE)
@@ -635,8 +666,10 @@ void pstore_unregister(struct pstore_info *psi)
 		pstore_unregister_ftrace();
 	if (psi->flags & PSTORE_FLAGS_CONSOLE)
 		pstore_unregister_console();
-	if (psi->flags & PSTORE_FLAGS_DMESG)
+	if (psi->flags & PSTORE_FLAGS_DMESG) {
+		cancel_delayed_work_sync(&pstore_snapshot);
 		pstore_unregister_kmsg();
+	}
 
 	free_buf_for_compression();
 
