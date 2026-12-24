@@ -34,6 +34,7 @@
 #ifdef CONFIG_QCOM_INITIAL_LOGBUF
 #include <linux/kallsyms.h>
 #include <linux/math64.h>
+extern void mtdoops_snapshot(void);
 #endif
 
 #define MODULE_NAME "msm_watchdog"
@@ -761,6 +762,9 @@ static irqreturn_t wdog_bark_handler(int irq, void *dev_id)
 			(unsigned long) wdog_dd->last_pet, nanosec_rem / 1000);
 	if (wdog_dd->do_ipi_ping)
 		dump_cpu_alive_mask(wdog_dd);
+
+	/* keep the bark in flash: the bite that follows kills the log */
+	mtdoops_snapshot();
 
 	msm_trigger_wdog_bite();
 	return IRQ_HANDLED;

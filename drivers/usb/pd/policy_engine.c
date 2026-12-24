@@ -24,6 +24,8 @@
 #include "usbpd.h"
 #include "ps5169.h"
 
+extern void mtdoops_snapshot(void);
+
 enum usbpd_state {
 	PE_UNKNOWN,
 	PE_ERROR_RECOVERY,
@@ -1163,6 +1165,8 @@ static void phy_sig_received(struct usbpd *pd, enum pd_sig_type sig)
 	pd->hard_reset_recvd_time = ktime_get();
 
 	usbpd_err(&pd->dev, "hard reset received\n");
+	/* one of the USB events that immediately precedes the PS_HOLD reset */
+	mtdoops_snapshot();
 
 	usbpd_disable_cp(pd);
 

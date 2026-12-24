@@ -63,10 +63,25 @@ MODULE_PARM_DESC(dump_oops,
  * reset (every zone reports 0 bytes on the next boot), so a PS_HOLD hard
  * reset leaves nothing behind.  Let interesting events ask for a log
  * snapshot to be stored in the oops partition instead.
+ *
+ * The reset lands 40 ms after the last USB event, much less than one write
+ * takes, so a single snapshot can miss the end: after a trigger keep taking
+ * snapshots every snapshot_ms for snapshot_window_ms.
  */
 static atomic_t snapshot_wanted = ATOMIC_INIT(0);
 static DEFINE_MUTEX(snapshot_mutex);
-static unsigned long snapshot_last;
+static unsigned long snapshot_deadline;
+static void mtdoops_snapshot_work(struct work_struct *work);
+static DECLARE_DELAYED_WORK(snapshot_dwork, mtdoops_snapshot_work);
+
+static unsigned int snapshot_ms = 150;
+module_param(snapshot_ms, uint, 0644);
+MODULE_PARM_DESC(snapshot_ms, "delay between snapshots in a burst (default 150)");
+
+static unsigned int snapshot_window_ms = 2000;
+module_param(snapshot_window_ms, uint, 0644);
+MODULE_PARM_DESC(snapshot_window_ms,
+		 "keep snapshotting for this long after a trigger (default 2000)");
 
 static struct mtdoops_context {
 	struct kmsg_dumper dump;
@@ -317,29 +332,34 @@ static void mtdoops_do_dump(struct kmsg_dumper *dumper,
 	}
 }
 
+static void mtdoops_snapshot_work(struct work_struct *work)
+{
+	mutex_lock(&snapshot_mutex);
+	if (oops_cxt.mtd) {
+		atomic_set(&snapshot_wanted, 1);
+		kmsg_dump(KMSG_DUMP_OOPS);
+		atomic_set(&snapshot_wanted, 0);
+	}
+	if (oops_cxt.mtd && time_before(jiffies, snapshot_deadline))
+		schedule_delayed_work(&snapshot_dwork,
+				      msecs_to_jiffies(snapshot_ms));
+	mutex_unlock(&snapshot_mutex);
+}
+
 /**
  * mtdoops_snapshot - store the current kernel log in the oops partition
  *
- * Cheap enough for an event path, and rate limited so a burst of USB
- * attach/detach events cannot flood the partition.
+ * Safe from any context: the dump runs from a workqueue.  The burst it
+ * starts keeps refreshing the record while the USB event sequence that
+ * triggers it is still going on.
  */
 void mtdoops_snapshot(void)
 {
 	if (!oops_cxt.mtd)
 		return;
 
-	if (!mutex_trylock(&snapshot_mutex))
-		return;
-	if (time_before(jiffies, snapshot_last + HZ / 2)) {
-		mutex_unlock(&snapshot_mutex);
-		return;
-	}
-	snapshot_last = jiffies;
-
-	atomic_set(&snapshot_wanted, 1);
-	kmsg_dump(KMSG_DUMP_OOPS);
-	atomic_set(&snapshot_wanted, 0);
-	mutex_unlock(&snapshot_mutex);
+	snapshot_deadline = jiffies + msecs_to_jiffies(snapshot_window_ms);
+	schedule_delayed_work(&snapshot_dwork, 0);
 }
 EXPORT_SYMBOL_GPL(mtdoops_snapshot);
 
@@ -436,6 +456,14 @@ static int __init mtdoops_init(void)
 		printk(KERN_ERR "mtdoops: record_size must be over 4096 bytes\n");
 		return -EINVAL;
 	}
+
+	/*
+	 * The cmdline asks for 2 MiB records.  That is far too slow to be
+	 * written between a USB event and the reset that follows it, and it
+	 * leaves only 8 slots.  256 KiB is written quickly and gives 64.
+	 */
+	if (record_size > 262144)
+		record_size = 262144;
 
 	/* Setup the MTD device to use */
 	cxt->mtd_index = -1;
