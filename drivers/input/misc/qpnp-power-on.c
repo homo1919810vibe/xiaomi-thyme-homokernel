@@ -651,6 +651,11 @@ int qpnp_pon_system_pwr_off(enum pon_power_off_type type)
 	if (!sys_reset_dev)
 		return -ENODEV;
 
+	/* the requested power-off type and the caller, in case a reset path
+	 * that never reaches msm-poweroff.c's deassert probe runs this */
+	pr_emerg("qpnp_pon: system_pwr_off type=%d\n", type);
+	dump_stack();
+
 	rc = qpnp_pon_reset_config(sys_reset_dev, type);
 	if (rc) {
 		dev_err(sys_reset_dev->dev, "Error configuring main PON, rc=%d\n",
@@ -2133,6 +2138,68 @@ static int qpnp_pon_configure_s3_reset(struct qpnp_pon *pon)
 	return 0;
 }
 
+/*
+ * Diagnostic: the boot messages above only show the first set bit of each
+ * reason register.  When the device comes back from a PS_HOLD reset with
+ * no kernel caller (deassert_ps_hold() not reached, no panic, no watchdog
+ * bark) the raw PMIC state is the only thing that can tell a PMIC fault or
+ * a watchdog reset apart from an orderly handoff, so print the reason and
+ * reset-configuration registers as they are right after the reset.
+ */
+static void qpnp_pon_dump_reset_regs(struct qpnp_pon *pon)
+{
+	static const char *const reason_names[] = {
+		"PON_REASON1",
+		"PON_WARM_RESET_REASON1",
+		"PON_WARM_RESET_REASON2",
+		"POFF_REASON1",
+		"PON_OFF_REASON",
+		"FAULT_REASON1",
+		"S3_RESET_REASON",
+	};
+	static const char *const ctl_names[] = {
+		"PS_HOLD_RST_CTL",
+		"PS_HOLD_RST_CTL2",
+		"WD_RST_S2_CTL",
+		"SW_RST_S2_CTL",
+		"PON_TRIGGER_EN",
+		"PON_RT_STS",
+	};
+	u16 reason_addr[ARRAY_SIZE(reason_names)];
+	u16 ctl_addr[ARRAY_SIZE(ctl_names)];
+	unsigned int val;
+	int i;
+
+	reason_addr[0] = QPNP_PON_REASON1(pon);
+	reason_addr[1] = QPNP_PON_WARM_RESET_REASON1(pon);
+	reason_addr[2] = QPNP_PON_WARM_RESET_REASON2(pon);
+	reason_addr[3] = QPNP_POFF_REASON1(pon);
+	reason_addr[4] = QPNP_PON_OFF_REASON(pon);
+	reason_addr[5] = QPNP_FAULT_REASON1(pon);
+	reason_addr[6] = QPNP_S3_RESET_REASON(pon);
+
+	ctl_addr[0] = QPNP_PON_PS_HOLD_RST_CTL(pon);
+	ctl_addr[1] = QPNP_PON_PS_HOLD_RST_CTL2(pon);
+	ctl_addr[2] = QPNP_PON_WD_RST_S2_CTL(pon);
+	ctl_addr[3] = QPNP_PON_SW_RST_S2_CTL(pon);
+	ctl_addr[4] = QPNP_PON_TRIGGER_EN(pon);
+	ctl_addr[5] = QPNP_PON_RT_STS(pon);
+
+	for (i = 0; i < ARRAY_SIZE(reason_addr); i++) {
+		if (qpnp_pon_read(pon, reason_addr[i], &val))
+			continue;
+		dev_info(pon->dev, "PON diag: %s (0x%04x) = 0x%02x\n",
+			 reason_names[i], reason_addr[i], val & 0xff);
+	}
+
+	for (i = 0; i < ARRAY_SIZE(ctl_addr); i++) {
+		if (qpnp_pon_read(pon, ctl_addr[i], &val))
+			continue;
+		dev_info(pon->dev, "PON diag: %s (0x%04x) = 0x%02x\n",
+			 ctl_names[i], ctl_addr[i], val & 0xff);
+	}
+}
+
 static int qpnp_pon_read_hardware_info(struct qpnp_pon *pon, bool sys_reset)
 {
 	struct device *dev = pon->dev;
@@ -2232,6 +2299,8 @@ static int qpnp_pon_read_hardware_info(struct qpnp_pon *pon, bool sys_reset)
 	    of_property_read_bool(dev->of_node, "qcom,uvlo-panic")) {
 		panic("UVLO occurred");
 	}
+
+	qpnp_pon_dump_reset_regs(pon);
 
 	return 0;
 }
