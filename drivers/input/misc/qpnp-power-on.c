@@ -2269,15 +2269,14 @@ static void qpnp_pon_dump_reset_regs(struct qpnp_pon *pon)
 		return;
 
 	/*
-	 * The last probed PON is a secondary PMIC: its XVDD_RB_SPARE is the
-	 * debug breadcrumb (see qpnp_pon_breadcrumb), not a reset marker.
+	 * The debug breadcrumb is written to a secondary PMIC, which PMIC
+	 * happens to probe last.  That is not the system-reset PMIC, so its
+	 * XVDD_RB_SPARE is a breadcrumb, not a reset marker.
 	 */
-	if (pon == breadcrumb_dev && pon != sys_reset_dev) {
-		if (val & 0xff)
-			dev_info(pon->dev,
-				 "PON diag: breadcrumb 0x%02x (secondary PON)\n",
-				 val & 0xff);
-		return;
+	if (pon != sys_reset_dev && (val & 0xff)) {
+		dev_info(pon->dev,
+			 "PON diag: breadcrumb 0x%02x (secondary PON)\n",
+			 val & 0xff);
 	}
 
 	if (val & QPNP_PON_RB_MARK_ALL) {
