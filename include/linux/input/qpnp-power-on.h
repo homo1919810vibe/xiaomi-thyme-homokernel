@@ -68,15 +68,21 @@ enum pon_restart_reason {
  */
 #define QPNP_PON_RB_MARK_PANIC		0x1
 #define QPNP_PON_RB_MARK_RESTART	0x2
-/* apps watchdog barked (bite is on its way, the freeze was long enough) */
-#define QPNP_PON_RB_MARK_WATCHDOG	0x4
 /*
- * bits 3..6: the cpu that had taken the watchdog pet ping and never
+ * set while the watchdog thread is inside ping_other_cpus(); it is never
+ * cleared, so after a reset it means "the machine died during a watchdog
+ * ipi ping" (i.e. at least one cpu had stopped answering)
+ */
+#define QPNP_PON_RB_MARK_PING		0x4
+/* apps watchdog barked (bite is on its way, the freeze was long enough) */
+#define QPNP_PON_RB_MARK_WATCHDOG	0x8
+/*
+ * bits 4..7: the cpu that had taken the watchdog pet ping and never
  * finished it, stored as cpu + 1; 0 means "no cpu known".
  */
-#define QPNP_PON_RB_MARK_CPU_SHIFT	3
+#define QPNP_PON_RB_MARK_CPU_SHIFT	4
 #define QPNP_PON_RB_MARK_CPU_MASK	(0xf << QPNP_PON_RB_MARK_CPU_SHIFT)
-#define QPNP_PON_RB_MARK_ALL		0x7f
+#define QPNP_PON_RB_MARK_ALL		0xff
 
 #ifdef CONFIG_INPUT_QPNP_POWER_ON
 int qpnp_pon_system_pwr_off(enum pon_power_off_type type);

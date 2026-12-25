@@ -409,6 +409,20 @@ static void keep_alive_response(void *info)
 }
 
 /*
+ * Set, in a spare bit of the PMIC spare register, that the watchdog thread
+ * has entered the ipi ping for this pet.  It is cleared again once every cpu
+ * has answered, so a set bit after a reset means the machine died while a
+ * cpu was not answering the pet ping.
+ */
+static void mark_ping_in_progress(struct msm_watchdog_data *wdog_dd)
+{
+	if (!wdog_dd->do_ipi_ping)
+		return;
+
+	qpnp_pon_reset_marker_bits(QPNP_PON_RB_MARK_PING, QPNP_PON_RB_MARK_PING);
+}
+
+/*
  * If this function does not return, it implies one of the
  * other cpu's is not responsive.
  */
@@ -416,6 +430,7 @@ static void ping_other_cpus(struct msm_watchdog_data *wdog_dd)
 {
 	int cpu;
 
+	mark_ping_in_progress(wdog_dd);
 	cpumask_clear(&wdog_dd->alive_mask);
 	/* Make sure alive mask is cleared and set in order */
 	smp_mb();
@@ -426,6 +441,9 @@ static void ping_other_cpus(struct msm_watchdog_data *wdog_dd)
 						 wdog_dd, 1);
 		}
 	}
+	/* all cpus answered: the machine was healthy when we got here */
+	if (wdog_dd->do_ipi_ping)
+		qpnp_pon_reset_marker_bits(QPNP_PON_RB_MARK_PING, 0);
 }
 
 static void pet_task_wakeup(struct timer_list *t)
@@ -765,24 +783,31 @@ static irqreturn_t wdog_bark_handler(int irq, void *dev_id)
 	last_s = last_pet;
 	last_ns_rem = do_div(last_s, 1000000000);
 
+	/*
+	 * The pet thread waits for every online cpu to answer its ping before
+	 * it feeds the hardware, so a cpu that has a ping_start but no ping_end
+	 * is the one the pet thread is stuck on.  Put the marker and that cpu
+	 * into the PMIC spare register FIRST: the flash marker was proven to
+	 * survive a reset, while printk may be exactly what is wedged (a cpu
+	 * holding logbuf_lock freezes anybody else who prints).  A crash that
+	 * left no marker last time means the handler never got this far.
+	 */
+	for_each_cpu(i, cpu_online_mask) {
+		if (!stuck && wdog_dd->ping_start[i] && !wdog_dd->ping_end[i])
+			stuck = i + 1;
+	}
+
+	marker = QPNP_PON_RB_MARK_WATCHDOG |
+		 ((stuck & 0xf) << QPNP_PON_RB_MARK_CPU_SHIFT);
+	qpnp_pon_reset_marker_bits(QPNP_PON_RB_MARK_WATCHDOG |
+				   QPNP_PON_RB_MARK_CPU_MASK, marker);
+
 	dev_info(wdog_dd->dev, "Watchdog bark! Now = %lu.%06lu\n",
 			now_s, nanosec_rem / 1000);
 	dev_info(wdog_dd->dev, "Watchdog last pet at %lu.%06lu\n",
 			last_s, last_ns_rem / 1000);
 	if (wdog_dd->do_ipi_ping)
 		dump_cpu_alive_mask(wdog_dd);
-
-	/*
-	 * The pet thread waits for every online cpu to answer its ping before
-	 * it feeds the hardware, so a cpu that has a ping_start but no ping_end
-	 * is the one the pet thread is stuck on.  Keep that cpu together with
-	 * the bark itself in the PMIC spare register: a reset loses the log but
-	 * the register is read back on the next boot.
-	 */
-	for_each_cpu(i, cpu_online_mask) {
-		if (!stuck && wdog_dd->ping_start[i] && !wdog_dd->ping_end[i])
-			stuck = i + 1;
-	}
 
 	/* KERN_EMERG reaches the console, and the console is kept in ramoops */
 	pr_emerg("msm_wdog: bark on cpu%d now=%lu.%06lu last_pet=%lu.%06lu\n",
@@ -792,11 +817,6 @@ static irqreturn_t wdog_bark_handler(int irq, void *dev_id)
 			 i, wdog_dd->ping_start[i], wdog_dd->ping_end[i],
 			 cpu_idle_pc_state[i]);
 	pr_emerg("msm_wdog: stuck cpu=%d\n", stuck ? stuck - 1 : -1);
-
-	marker = QPNP_PON_RB_MARK_WATCHDOG |
-		 ((stuck & 0xf) << QPNP_PON_RB_MARK_CPU_SHIFT);
-	qpnp_pon_reset_marker_bits(QPNP_PON_RB_MARK_WATCHDOG |
-				   QPNP_PON_RB_MARK_CPU_MASK, marker);
 
 	/* the ramoops console has no ECC; say the key line twice */
 	pr_emerg("msm_wdog: stuck cpu=%d (repeat)\n", stuck ? stuck - 1 : -1);

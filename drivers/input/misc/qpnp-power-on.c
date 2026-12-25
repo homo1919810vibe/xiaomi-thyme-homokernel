@@ -2257,11 +2257,13 @@ static void qpnp_pon_dump_reset_regs(struct qpnp_pon *pon)
 			cpu_name[0] = '\0';
 
 		dev_info(pon->dev,
-			 "PON diag: reset marker 0x%02x%s%s%s%s\n",
+			 "PON diag: reset marker 0x%02x%s%s%s%s%s\n",
 			 marker,
 			 (marker & QPNP_PON_RB_MARK_PANIC) ? " PANIC" : "",
 			 (marker & QPNP_PON_RB_MARK_RESTART) ?
 							" KERNEL_RESTART" : "",
+			 (marker & QPNP_PON_RB_MARK_PING) ?
+							" WATCHDOG_PING" : "",
 			 (marker & QPNP_PON_RB_MARK_WATCHDOG) ?
 							" WATCHDOG_BARK" : "",
 			 cpu_name);
