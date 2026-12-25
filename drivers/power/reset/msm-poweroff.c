@@ -137,6 +137,8 @@ static int panic_prep_restart(struct notifier_block *this,
 			      unsigned long event, void *ptr)
 {
 	in_panic = 1;
+	/* panic logs cannot reach flash on block2mtd; leave a PMIC marker */
+	qpnp_pon_reset_marker(QPNP_PON_RB_MARK_PANIC);
 	return NOTIFY_DONE;
 }
 
@@ -604,6 +606,9 @@ static void deassert_ps_hold(void)
 static void do_msm_restart(enum reboot_mode reboot_mode, const char *cmd)
 {
 	pr_notice("Going down for restart now\n");
+
+	/* tell the next boot that the kernel itself took the restart path */
+	qpnp_pon_reset_marker(QPNP_PON_RB_MARK_RESTART);
 
 	msm_restart_prepare(cmd);
 

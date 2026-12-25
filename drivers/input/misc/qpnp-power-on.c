@@ -386,6 +386,27 @@ int qpnp_pon_set_restart_reason(enum pon_restart_reason reason)
 EXPORT_SYMBOL(qpnp_pon_set_restart_reason);
 
 /*
+ * qpnp_pon_reset_marker() - leave a bit in the PMIC reboot-spare register
+ *
+ * The panic and orderly-restart paths cannot persist their log on this
+ * device: mtdoops' panic branch needs mtd_panic_write() and mtd0 is
+ * block2mtd, which has none.  Writing one bit to a spare register (SPMI
+ * writes poll with udelay, so this is safe with IRQs off inside panic)
+ * survives the reset, and qpnp_pon_dump_reset_regs() reports it at the
+ * next boot.
+ */
+void qpnp_pon_reset_marker(unsigned long bit)
+{
+	struct qpnp_pon *pon = sys_reset_dev;
+
+	if (!pon || !bit)
+		return;
+
+	qpnp_pon_masked_write(pon, QPNP_PON_XVDD_RB_SPARE(pon), bit, bit);
+}
+EXPORT_SYMBOL_GPL(qpnp_pon_reset_marker);
+
+/*
  * qpnp_pon_check_hard_reset_stored() - Checks if the PMIC need to
  * store hard reset reason.
  *
@@ -2164,6 +2185,8 @@ static void qpnp_pon_dump_reset_regs(struct qpnp_pon *pon)
 		"SW_RST_S2_CTL",
 		"PON_TRIGGER_EN",
 		"PON_RT_STS",
+		"XVDD_RB_SPARE",
+		"SOFT_RB_SPARE",
 	};
 	u16 reason_addr[ARRAY_SIZE(reason_names)];
 	u16 ctl_addr[ARRAY_SIZE(ctl_names)];
@@ -2184,6 +2207,8 @@ static void qpnp_pon_dump_reset_regs(struct qpnp_pon *pon)
 	ctl_addr[3] = QPNP_PON_SW_RST_S2_CTL(pon);
 	ctl_addr[4] = QPNP_PON_TRIGGER_EN(pon);
 	ctl_addr[5] = QPNP_PON_RT_STS(pon);
+	ctl_addr[6] = QPNP_PON_XVDD_RB_SPARE(pon);
+	ctl_addr[7] = QPNP_PON_SOFT_RB_SPARE(pon);
 
 	for (i = 0; i < ARRAY_SIZE(reason_addr); i++) {
 		if (qpnp_pon_read(pon, reason_addr[i], &val))
@@ -2197,6 +2222,21 @@ static void qpnp_pon_dump_reset_regs(struct qpnp_pon *pon)
 			continue;
 		dev_info(pon->dev, "PON diag: %s (0x%04x) = 0x%02x\n",
 			 ctl_names[i], ctl_addr[i], val & 0xff);
+	}
+
+	if (qpnp_pon_read(pon, QPNP_PON_XVDD_RB_SPARE(pon), &val))
+		return;
+
+	if (val & (QPNP_PON_RB_MARK_PANIC | QPNP_PON_RB_MARK_RESTART)) {
+		dev_info(pon->dev,
+			 "PON diag: reset marker 0x%02x%s%s\n",
+			 val & 3,
+			 (val & QPNP_PON_RB_MARK_PANIC) ? " PANIC" : "",
+			 (val & QPNP_PON_RB_MARK_RESTART) ?
+							" KERNEL_RESTART" : "");
+		qpnp_pon_masked_write(pon, QPNP_PON_XVDD_RB_SPARE(pon),
+				      QPNP_PON_RB_MARK_PANIC |
+				      QPNP_PON_RB_MARK_RESTART, 0);
 	}
 }
 
