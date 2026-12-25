@@ -81,10 +81,22 @@ static unsigned int snapshot_ms = 150;
 module_param(snapshot_ms, uint, 0644);
 MODULE_PARM_DESC(snapshot_ms, "delay between snapshots in a burst (default 150)");
 
-static unsigned int snapshot_window_ms = 2000;
+/*
+ * Quiet by default: the per-event bursts and the timer below write a 256 KiB
+ * record (plus a synchronous flush) into the middle of the USB plug/unplug
+ * timing and were a candidate amplifier of the PS_HOLD resets; the PMIC
+ * register dump at boot and the reset markers carry more per write.  The
+ * knobs are kept so a session can turn the snapshots back on from sysfs.
+ */
+static unsigned int snapshot_window_ms;
 module_param(snapshot_window_ms, uint, 0644);
 MODULE_PARM_DESC(snapshot_window_ms,
-		 "keep snapshotting for this long after a trigger (default 2000)");
+		 "keep snapshotting for this long after a trigger (default 0)");
+
+static unsigned int snapshot_events;
+module_param(snapshot_events, uint, 0644);
+MODULE_PARM_DESC(snapshot_events,
+		 "take a snapshot on vbus/bind/usbpd/watchdog events (default 0)");
 
 static struct mtdoops_context {
 	struct kmsg_dumper dump;
@@ -384,7 +396,7 @@ static void mtdoops_snapshot_work(struct work_struct *work)
  */
 void mtdoops_snapshot(void)
 {
-	if (!oops_cxt.mtd)
+	if (!oops_cxt.mtd || !snapshot_events)
 		return;
 
 	pr_info("mtdoops: snapshot trigger\n");
@@ -398,7 +410,7 @@ EXPORT_SYMBOL_GPL(mtdoops_snapshot);
  * uptimes, so refresh the record on a plain timer as well.  A snapshot is
  * 256 KiB of text, which is a few seconds of log.
  */
-static unsigned int heartbeat_ms = 2000;
+static unsigned int heartbeat_ms;
 module_param(heartbeat_ms, uint, 0644);
 MODULE_PARM_DESC(heartbeat_ms,
 		 "refresh the snapshot this often even without a trigger (0 = off)");
