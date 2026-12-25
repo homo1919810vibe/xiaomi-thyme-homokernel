@@ -2275,9 +2275,8 @@ static void qpnp_pon_dump_reset_regs(struct qpnp_pon *pon)
 	if (pon == breadcrumb_dev && pon != sys_reset_dev) {
 		if (val & 0xff)
 			dev_info(pon->dev,
-				 "PON diag: breadcrumb 0x%02x%s\n",
-				 val & 0xff,
-				 pon->dev == sys_reset_dev ? "" : " (secondary PON)");
+				 "PON diag: breadcrumb 0x%02x (secondary PON)\n",
+				 val & 0xff);
 		return;
 	}
 
