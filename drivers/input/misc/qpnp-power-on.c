@@ -2208,7 +2208,7 @@ static int qpnp_pon_configure_s3_reset(struct qpnp_pon *pon)
  * a watchdog reset apart from an orderly handoff, so print the reason and
  * reset-configuration registers as they are right after the reset.
  */
-static void qpnp_pon_dump_reset_regs(struct qpnp_pon *pon)
+static void qpnp_pon_dump_reset_regs(struct qpnp_pon *pon, bool sys_reset)
 {
 	static const char *const reason_names[] = {
 		"PON_REASON1",
@@ -2269,14 +2269,15 @@ static void qpnp_pon_dump_reset_regs(struct qpnp_pon *pon)
 		return;
 
 	/*
-	 * The debug breadcrumb is written to a secondary PMIC, which PMIC
-	 * happens to probe last.  That is not the system-reset PMIC, so its
+	 * The debug breadcrumb is written to a secondary PMIC.  Its
 	 * XVDD_RB_SPARE is a breadcrumb, not a reset marker.
 	 */
-	if (pon != sys_reset_dev && (val & 0xff)) {
-		dev_info(pon->dev,
-			 "PON diag: breadcrumb 0x%02x (secondary PON)\n",
-			 val & 0xff);
+	if (!sys_reset) {
+		if (val & 0xff)
+			dev_info(pon->dev, "PON diag: breadcrumb 0x%02x (secondary PON)\n",
+				 val & 0xff);
+		qpnp_pon_masked_write(pon, QPNP_PON_XVDD_RB_SPARE(pon), 0xff, 0);
+		return;
 	}
 
 	if (val & QPNP_PON_RB_MARK_ALL) {
@@ -2410,7 +2411,7 @@ static int qpnp_pon_read_hardware_info(struct qpnp_pon *pon, bool sys_reset)
 		panic("UVLO occurred");
 	}
 
-	qpnp_pon_dump_reset_regs(pon);
+	qpnp_pon_dump_reset_regs(pon, sys_reset);
 
 	return 0;
 }
