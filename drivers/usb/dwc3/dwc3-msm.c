@@ -4885,8 +4885,11 @@ static void dwc3_otg_sm_work(struct work_struct *w)
 			mdwc->drd_state = DRD_STATE_PERIPHERAL;
 			work = 1;
 		} else {
-			if (mdwc->usb_data_enabled)
+			if (mdwc->usb_data_enabled) {
+				qpnp_pon_breadcrumb(0x41);
 				dwc3_msm_gadget_vbus_draw(mdwc, 0);
+				qpnp_pon_breadcrumb(0x42);
+			}
 			dev_dbg(mdwc->dev, "Cable disconnected\n");
 		}
 		break;
@@ -4903,7 +4906,9 @@ static void dwc3_otg_sm_work(struct work_struct *w)
 			 * which was incremented upon cable connect in
 			 * DRD_STATE_IDLE state
 			 */
+			qpnp_pon_breadcrumb(0x43);
 			pm_runtime_put_sync_suspend(mdwc->dev);
+			qpnp_pon_breadcrumb(0x44);
 			dbg_event(0xFF, "!BSV psync",
 				atomic_read(&mdwc->dev->power.usage_count));
 			work = 1;
@@ -4999,7 +5004,7 @@ static void dwc3_otg_sm_work(struct work_struct *w)
 
 	if (work)
 		queue_delayed_work(mdwc->sm_usb_wq, &mdwc->sm_work, delay);
-
+	qpnp_pon_breadcrumb(0x4f);
 ret:
 	return;
 }
