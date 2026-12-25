@@ -9,6 +9,7 @@
 
 #include <dt-bindings/input/qcom,qpnp-power-on.h>
 #include <linux/errno.h>
+#include <linux/types.h>
 
 /**
  * enum pon_trigger_source: List of PON trigger sources
@@ -67,6 +68,15 @@ enum pon_restart_reason {
  */
 #define QPNP_PON_RB_MARK_PANIC		0x1
 #define QPNP_PON_RB_MARK_RESTART	0x2
+/* apps watchdog barked (bite is on its way, the freeze was long enough) */
+#define QPNP_PON_RB_MARK_WATCHDOG	0x4
+/*
+ * bits 3..6: the cpu that had taken the watchdog pet ping and never
+ * finished it, stored as cpu + 1; 0 means "no cpu known".
+ */
+#define QPNP_PON_RB_MARK_CPU_SHIFT	3
+#define QPNP_PON_RB_MARK_CPU_MASK	(0xf << QPNP_PON_RB_MARK_CPU_SHIFT)
+#define QPNP_PON_RB_MARK_ALL		0x7f
 
 #ifdef CONFIG_INPUT_QPNP_POWER_ON
 int qpnp_pon_system_pwr_off(enum pon_power_off_type type);
@@ -79,6 +89,7 @@ int qpnp_pon_modem_pwr_off(enum pon_power_off_type type);
 int qpnp_pon_is_lpk(void);
 int qpnp_pon_is_ps_hold_reset(void);
 void qpnp_pon_reset_marker(unsigned long bit);
+void qpnp_pon_reset_marker_bits(u8 mask, u8 val);
 
 #else
 
@@ -129,6 +140,10 @@ static inline int qpnp_pon_is_ps_hold_reset(void)
 }
 
 static inline void qpnp_pon_reset_marker(unsigned long bit)
+{
+}
+
+static inline void qpnp_pon_reset_marker_bits(u8 mask, u8 val)
 {
 }
 

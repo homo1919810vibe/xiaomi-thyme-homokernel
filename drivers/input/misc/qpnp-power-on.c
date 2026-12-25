@@ -395,6 +395,24 @@ EXPORT_SYMBOL(qpnp_pon_set_restart_reason);
  * survives the reset, and qpnp_pon_dump_reset_regs() reports it at the
  * next boot.
  */
+/*
+ * qpnp_pon_reset_marker_bits() - set bits in the PMIC reboot-spare register
+ *
+ * Same as qpnp_pon_reset_marker(), but for a field that is written in one
+ * go (e.g. the watchdog bark marker plus the stuck cpu number).
+ */
+void qpnp_pon_reset_marker_bits(u8 mask, u8 val)
+{
+	struct qpnp_pon *pon = sys_reset_dev;
+
+	if (!pon || !mask)
+		return;
+
+	qpnp_pon_masked_write(pon, QPNP_PON_XVDD_RB_SPARE(pon), mask,
+			      val & mask);
+}
+EXPORT_SYMBOL_GPL(qpnp_pon_reset_marker_bits);
+
 void qpnp_pon_reset_marker(unsigned long bit)
 {
 	struct qpnp_pon *pon = sys_reset_dev;
@@ -2227,16 +2245,32 @@ static void qpnp_pon_dump_reset_regs(struct qpnp_pon *pon)
 	if (qpnp_pon_read(pon, QPNP_PON_XVDD_RB_SPARE(pon), &val))
 		return;
 
-	if (val & (QPNP_PON_RB_MARK_PANIC | QPNP_PON_RB_MARK_RESTART)) {
+	if (val & QPNP_PON_RB_MARK_ALL) {
+		u8 marker = val & QPNP_PON_RB_MARK_ALL;
+		u8 cpu = (marker & QPNP_PON_RB_MARK_CPU_MASK) >>
+				QPNP_PON_RB_MARK_CPU_SHIFT;
+		char cpu_name[8];
+
+		if (cpu)
+			scnprintf(cpu_name, sizeof(cpu_name), " CPU%d", cpu - 1);
+		else
+			cpu_name[0] = '\0';
+
 		dev_info(pon->dev,
-			 "PON diag: reset marker 0x%02x%s%s\n",
-			 val & 3,
-			 (val & QPNP_PON_RB_MARK_PANIC) ? " PANIC" : "",
-			 (val & QPNP_PON_RB_MARK_RESTART) ?
-							" KERNEL_RESTART" : "");
+			 "PON diag: reset marker 0x%02x%s%s%s%s\n",
+			 marker,
+			 (marker & QPNP_PON_RB_MARK_PANIC) ? " PANIC" : "",
+			 (marker & QPNP_PON_RB_MARK_RESTART) ?
+							" KERNEL_RESTART" : "",
+			 (marker & QPNP_PON_RB_MARK_WATCHDOG) ?
+							" WATCHDOG_BARK" : "",
+			 cpu_name);
+		if (marker & QPNP_PON_RB_MARK_WATCHDOG && cpu)
+			dev_info(pon->dev,
+				 "PON diag: watchdog ping never came back from cpu%u\n",
+				 cpu - 1);
 		qpnp_pon_masked_write(pon, QPNP_PON_XVDD_RB_SPARE(pon),
-				      QPNP_PON_RB_MARK_PANIC |
-				      QPNP_PON_RB_MARK_RESTART, 0);
+				      QPNP_PON_RB_MARK_ALL, 0);
 	}
 }
 
