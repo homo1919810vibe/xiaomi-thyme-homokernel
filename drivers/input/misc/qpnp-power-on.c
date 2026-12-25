@@ -238,6 +238,8 @@ module_param_named(
 
 static struct qpnp_pon *sys_reset_dev;
 static struct qpnp_pon *modem_reset_dev;
+/* last qpnp_pon device that probed: target of qpnp_pon_breadcrumb() */
+static struct qpnp_pon *breadcrumb_dev;
 static DEFINE_SPINLOCK(spon_list_slock);
 static LIST_HEAD(spon_dev_list);
 
@@ -423,6 +425,27 @@ void qpnp_pon_reset_marker(unsigned long bit)
 	qpnp_pon_masked_write(pon, QPNP_PON_XVDD_RB_SPARE(pon), bit, bit);
 }
 EXPORT_SYMBOL_GPL(qpnp_pon_reset_marker);
+
+/*
+ * qpnp_pon_breadcrumb() - store the last reached state of a subsystem
+ *
+ * Written to the reboot-spare register of the last probed PON device (a
+ * secondary PMIC, so it does not collide with the reset markers kept in
+ * the system-reset PMIC's spare register).  After a hard reset the next
+ * boot prints it as "PON diag: breadcrumb ...".  The write is a single
+ * masked regmap write; the SPMI regmap uses a spinlock, so it is safe in
+ * irq and atomic context.
+ */
+void qpnp_pon_breadcrumb(u8 val)
+{
+	struct qpnp_pon *pon = breadcrumb_dev;
+
+	if (!pon)
+		return;
+
+	qpnp_pon_masked_write(pon, QPNP_PON_XVDD_RB_SPARE(pon), 0xff, val);
+}
+EXPORT_SYMBOL_GPL(qpnp_pon_breadcrumb);
 
 /*
  * qpnp_pon_check_hard_reset_stored() - Checks if the PMIC need to
@@ -2245,6 +2268,19 @@ static void qpnp_pon_dump_reset_regs(struct qpnp_pon *pon)
 	if (qpnp_pon_read(pon, QPNP_PON_XVDD_RB_SPARE(pon), &val))
 		return;
 
+	/*
+	 * The last probed PON is a secondary PMIC: its XVDD_RB_SPARE is the
+	 * debug breadcrumb (see qpnp_pon_breadcrumb), not a reset marker.
+	 */
+	if (pon == breadcrumb_dev && pon != sys_reset_dev) {
+		if (val & 0xff)
+			dev_info(pon->dev,
+				 "PON diag: breadcrumb 0x%02x%s\n",
+				 val & 0xff,
+				 pon->dev == sys_reset_dev ? "" : " (secondary PON)");
+		return;
+	}
+
 	if (val & QPNP_PON_RB_MARK_ALL) {
 		u8 marker = val & QPNP_PON_RB_MARK_ALL;
 		u8 cpu = (marker & QPNP_PON_RB_MARK_CPU_MASK) >>
@@ -2588,6 +2624,8 @@ static int qpnp_pon_probe(struct platform_device *pdev)
 		sys_reset_dev = pon;
 	if (modem_reset)
 		modem_reset_dev = pon;
+	/* the last PMIC to probe: used for the debug breadcrumb */
+	breadcrumb_dev = pon;
 
 	qpnp_pon_debugfs_init(pon);
 

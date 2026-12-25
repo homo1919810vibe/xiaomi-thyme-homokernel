@@ -48,6 +48,7 @@
 #include "xhci.h"
 
 #include "../pd/ps5169.h"
+#include <linux/input/qpnp-power-on.h>
 
 static bool bc12_compliance;
 module_param(bc12_compliance, bool, 0644);
@@ -2550,6 +2551,9 @@ static int dwc3_msm_suspend(struct dwc3_msm *mdwc, bool enable_wakeup)
 	struct usb_irq *uirq;
 	bool can_suspend_ssphy, no_active_ss;
 
+	/* breadcrumb: 0x10 = entered suspend, 0x11 = suspend done */
+	qpnp_pon_breadcrumb(0x10);
+
 	mutex_lock(&mdwc->suspend_resume_mutex);
 	if (atomic_read(&dwc->in_lpm)) {
 		dev_dbg(mdwc->dev, "%s: Already suspended\n", __func__);
@@ -2748,6 +2752,7 @@ static int dwc3_msm_suspend(struct dwc3_msm *mdwc, bool enable_wakeup)
 
 	dev_info(mdwc->dev, "DWC3 in low power mode\n");
 	dbg_event(0xFF, "Ctl Sus", atomic_read(&dwc->in_lpm));
+	qpnp_pon_breadcrumb(0x11);
 
 	/* kick_sm if it is waiting for lpm sequence to finish */
 	if (test_and_clear_bit(WAIT_FOR_LPM, &mdwc->inputs))
@@ -2765,6 +2770,8 @@ static int dwc3_msm_resume(struct dwc3_msm *mdwc)
 	struct dwc3 *dwc = platform_get_drvdata(mdwc->dwc3);
 	struct usb_irq *uirq;
 
+	/* breadcrumb: 0x12 = entered resume, 0x13 = resume done */
+	qpnp_pon_breadcrumb(0x12);
 	dev_dbg(mdwc->dev, "%s: exiting lpm\n", __func__);
 
 	/*
@@ -2911,6 +2918,7 @@ static int dwc3_msm_resume(struct dwc3_msm *mdwc)
 	}
 
 	dev_info(mdwc->dev, "DWC3 exited from low power mode\n");
+	qpnp_pon_breadcrumb(0x13);
 
 	/* Enable core irq */
 	if (dwc->irq)
@@ -3415,6 +3423,8 @@ static int dwc3_msm_vbus_notifier(struct notifier_block *nb,
 	dev_info(mdwc->dev, "vbus %s (edev idx %d, lpm %d, drd_state %d)\n",
 		 event ? "connected" : "disconnected", enb->idx,
 		 atomic_read(&dwc->in_lpm), mdwc->drd_state);
+	/* breadcrumb: 0x01 = vbus connected, 0x02 = vbus disconnected */
+	qpnp_pon_breadcrumb(event ? 0x01 : 0x02);
 	mtdoops_snapshot();
 	edev_name = extcon_get_edev_name(edev);
 	dbg_log_string("edev:%s\n", edev_name);
@@ -4420,6 +4430,9 @@ static int dwc3_otg_start_host(struct dwc3_msm *mdwc, int on)
 	struct dwc3 *dwc = platform_get_drvdata(mdwc->dwc3);
 	int ret = 0;
 
+	/* breadcrumb: 0x20 = host start, 0x21 = host stop */
+	qpnp_pon_breadcrumb(on ? 0x20 : 0x21);
+
 	/*
 	 * The vbus_reg pointer could have multiple values
 	 * NULL: regulator_get() hasn't been called, or was previously deferred
@@ -4551,6 +4564,7 @@ static int dwc3_otg_start_host(struct dwc3_msm *mdwc, int on)
 
 		mdwc->hs_phy->flags &= ~PHY_HOST_MODE;
 		dwc3_host_exit(dwc);
+		qpnp_pon_breadcrumb(0x22);
 		usb_unregister_notify(&mdwc->host_nb);
 
 		dwc3_set_prtcap(dwc, DWC3_GCTL_PRTCAP_DEVICE);
@@ -4561,6 +4575,7 @@ static int dwc3_otg_start_host(struct dwc3_msm *mdwc, int on)
 		set_bit(WAIT_FOR_LPM, &mdwc->inputs);
 
 		pm_runtime_put_sync_suspend(mdwc->dev);
+		qpnp_pon_breadcrumb(0x23);
 		dbg_event(0xFF, "StopHost psync",
 			atomic_read(&mdwc->dev->power.usage_count));
 	}
@@ -4597,6 +4612,8 @@ static int dwc3_otg_start_peripheral(struct dwc3_msm *mdwc, int on)
 	struct dwc3 *dwc = platform_get_drvdata(mdwc->dwc3);
 
 	dev_info(mdwc->dev, "peripheral %s\n", on ? "bind" : "unbind");
+	/* breadcrumb: 0x03 = peripheral bind, 0x04 = peripheral unbind */
+	qpnp_pon_breadcrumb(on ? 0x03 : 0x04);
 	mtdoops_snapshot();
 	pm_runtime_get_sync(mdwc->dev);
 	dbg_event(0xFF, "StrtGdgt gsync",
@@ -4806,6 +4823,8 @@ static void dwc3_otg_sm_work(struct work_struct *w)
 
 	state = dwc3_drd_state_string(mdwc->drd_state);
 	dev_dbg(mdwc->dev, "%s state\n", state);
+	/* breadcrumb: 0x30 + drd_state (0x30..0x3a) */
+	qpnp_pon_breadcrumb(0x30 + (mdwc->drd_state & 0x0f));
 	dbg_event(0xFF, state, 0);
 
 	/* Check OTG state */

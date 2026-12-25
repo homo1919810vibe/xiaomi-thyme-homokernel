@@ -96,6 +96,11 @@ int qpnp_pon_is_lpk(void);
 int qpnp_pon_is_ps_hold_reset(void);
 void qpnp_pon_reset_marker(unsigned long bit);
 void qpnp_pon_reset_marker_bits(u8 mask, u8 val);
+/*
+ * Debug breadcrumb: store the last reached state of a subsystem in the
+ * reboot-spare register of a secondary PMIC (survives a hard reset).
+ */
+void qpnp_pon_breadcrumb(u8 val);
 
 #else
 
@@ -150,6 +155,10 @@ static inline void qpnp_pon_reset_marker(unsigned long bit)
 }
 
 static inline void qpnp_pon_reset_marker_bits(u8 mask, u8 val)
+{
+}
+
+static inline void qpnp_pon_breadcrumb(u8 val)
 {
 }
 
