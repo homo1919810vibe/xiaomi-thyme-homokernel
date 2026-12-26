@@ -4147,6 +4147,20 @@ static int dwc3_msm_probe(struct platform_device *pdev)
 	if (of_property_read_bool(node, "qcom,disable-dev-mode-pm"))
 		pm_runtime_get_noresume(mdwc->dev);
 
+	/*
+	 * EXPERIMENT C: hold a runtime PM reference for the whole lifetime,
+	 * exactly like qcom,disable-dev-mode-pm does.  Charger-only
+	 * connections never set EXTCON_USB and never enter "DWC3 in low
+	 * power mode"; the crash always follows that suspend by 0.4-2.5 s.
+	 * With the reference the device cannot runtime suspend, so the
+	 * state machine stops at WAIT_FOR_LPM after a data disconnect (USB
+	 * data stays dead until reboot) - if the crashes stop, entering
+	 * LPM is the trigger; if they continue, it is the data path itself.
+	 */
+	pm_runtime_get_noresume(mdwc->dev);
+	dev_info(&pdev->dev,
+		 "runtime PM held for device mode (experiment C)\n");
+
 	if (of_property_read_bool(node,
 				"qcom,gdsc-collapse-in-host-suspend"))
 		dwc->gdsc_collapse_in_host_suspend = true;
