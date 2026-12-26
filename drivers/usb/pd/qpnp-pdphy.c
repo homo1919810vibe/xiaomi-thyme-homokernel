@@ -790,19 +790,6 @@ static int pdphy_probe(struct platform_device *pdev)
 	unsigned int base;
 	struct usb_pdphy *pdphy;
 
-	/*
-	 * EXPERIMENT B: do not create the USBPD policy engine at all.
-	 * usbpd_create() would register the extcon/typec state machine that
-	 * drives otg_mode, the data/power roles and the blocking sync into
-	 * DWC3.  With the PHY left unprobed there is no usbpd instance, so
-	 * the PD handshake never runs; charging is still driven by the
-	 * charger's own typec logic.  If the unplug crashes go away the PD
-	 * state machine is on the critical path; if not, it is not.
-	 */
-	dev_info(&pdev->dev,
-		 "pdphy probe skipped (experiment B: USBPD disabled)\n");
-	return -ENODEV;
-
 	pdphy = devm_kzalloc(&pdev->dev, sizeof(*pdphy), GFP_KERNEL);
 	if (!pdphy)
 		return -ENOMEM;
