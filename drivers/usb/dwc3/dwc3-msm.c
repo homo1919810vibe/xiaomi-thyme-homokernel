@@ -4832,6 +4832,13 @@ static void dwc3_otg_sm_work(struct work_struct *w)
 
 	state = dwc3_drd_state_string(mdwc->drd_state);
 	dev_dbg(mdwc->dev, "%s state\n", state);
+	/*
+	 * 0x80: sm_work actually dequeued and started (separate from the
+	 * 0x30+state entry breadcrumb, so a stale 0x30 from a previous run
+	 * cannot be mistaken for a fresh one).  0x81/0x82 bracket the host
+	 * start/stop calls, 0x4f is the normal return.
+	 */
+	qpnp_pon_breadcrumb(0x80);
 	/* breadcrumb: 0x30 + drd_state (0x30..0x3a) */
 	qpnp_pon_breadcrumb(0x30 + (mdwc->drd_state & 0x0f));
 	dbg_event(0xFF, state, 0);
@@ -5013,7 +5020,7 @@ static void dwc3_otg_sm_work(struct work_struct *w)
 
 	if (work)
 		queue_delayed_work(mdwc->sm_usb_wq, &mdwc->sm_work, delay);
-	qpnp_pon_breadcrumb(0x4f);
+	qpnp_pon_breadcrumb(work ? 0x4e : 0x4f);
 ret:
 	return;
 }
