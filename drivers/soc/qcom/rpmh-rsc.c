@@ -473,6 +473,12 @@ int rpmh_rsc_send_data(struct rsc_drv *drv, const struct tcs_request *msg)
 				       current->comm, current->pid);
 				stuck_repeat++;
 			}
+			if (retries == 256) {
+				pr_err("%s: TCS Busy 256 retries addr=%#x comm=%s pid=%d\n",
+				       drv->name, msg->cmds[0].addr,
+				       current->comm, current->pid);
+				dump_stack();
+			}
 			pr_info_ratelimited("DRV:%s TCS Busy, retrying RPMH message send: addr=%#x\n",
 					    drv->name, msg->cmds[0].addr);
 			udelay(10);
