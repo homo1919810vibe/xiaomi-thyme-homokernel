@@ -4716,15 +4716,8 @@ static int dwc3_usb_blocking_sync(struct notifier_block *nb,
 	dwc = platform_get_drvdata(mdwc->dwc3);
 
 	dbg_event(0xFF, "fw_blocksync", 0);
-	/*
-	 * EXPERIMENT A: do not wait for resume_work / sm_usb_wq here.
-	 * This pair (flush_work + drain_workqueue) is what tied usbpd_wq to
-	 * dwc3_wq and k_sm_usb in the deadlock chain that hung the host
-	 * teardown.  Leave a breadcrumb so the next PON diag shows whether
-	 * the PD state machine reached and passed this point.
-	 */
-	qpnp_pon_breadcrumb(0x71);
-	qpnp_pon_breadcrumb(0x72);
+	flush_work(&mdwc->resume_work);
+	drain_workqueue(mdwc->sm_usb_wq);
 
 	if (!mdwc->in_host_mode && !mdwc->in_device_mode) {
 		dbg_event(0xFF, "lpm_state", atomic_read(&dwc->in_lpm));
