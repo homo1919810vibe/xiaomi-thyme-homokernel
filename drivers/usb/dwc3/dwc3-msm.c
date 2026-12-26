@@ -3024,12 +3024,12 @@ static void dwc3_ext_event_notify(struct dwc3_msm *mdwc)
 static void dwc3_resume_work(struct work_struct *w)
 {
 	struct dwc3_msm *mdwc = container_of(w, struct dwc3_msm, resume_work);
-
-	qpnp_pon_breadcrumb(0x56);
 	struct dwc3 *dwc = platform_get_drvdata(mdwc->dwc3);
 	union extcon_property_value val;
 	unsigned int extcon_id;
 	struct extcon_dev *edev = NULL;
+
+	qpnp_pon_breadcrumb(0x56);
 	const char *edev_name;
 	char *eud_str;
 	int ret = 0;
