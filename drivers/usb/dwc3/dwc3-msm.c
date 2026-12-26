@@ -3028,12 +3028,11 @@ static void dwc3_resume_work(struct work_struct *w)
 	union extcon_property_value val;
 	unsigned int extcon_id;
 	struct extcon_dev *edev = NULL;
-
-	qpnp_pon_breadcrumb(0x56);
 	const char *edev_name;
 	char *eud_str;
 	int ret = 0;
 
+	qpnp_pon_breadcrumb(0x56);
 	dev_dbg(mdwc->dev, "%s: dwc3 resume work\n", __func__);
 	if (mdwc->extcon && mdwc->vbus_active && !mdwc->in_restart) {
 		extcon_id = EXTCON_USB;
