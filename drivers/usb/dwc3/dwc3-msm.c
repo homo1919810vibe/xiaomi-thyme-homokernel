@@ -309,6 +309,8 @@ struct dwc3_msm {
 	unsigned int		max_power;
 	bool			charging_disabled;
 	enum dwc3_drd_state	drd_state;
+	unsigned int sm_rapid_entries;
+	ktime_t sm_last_entry;
 	enum bus_vote		default_bus_vote;
 	enum bus_vote		override_bus_vote;
 	u32			bus_perf_client;
@@ -4835,6 +4837,22 @@ static void dwc3_otg_sm_work(struct work_struct *w)
 	/* breadcrumb: 0x30 + drd_state (0x30..0x3a) */
 	qpnp_pon_breadcrumb(0x30 + (mdwc->drd_state & 0x0f));
 	dbg_event(0xFF, state, 0);
+
+	/*
+	 * Fast plug/unplug re-negotiates PD several times in a fraction of a
+	 * second.  If sm_work keeps being re-queued at that rate, log it with
+	 * a stack so the pattern shows up before anything wedges.
+	 */
+	if (ktime_get() - mdwc->sm_last_entry < 2000000000ULL) {
+		if (++mdwc->sm_rapid_entries == 8) {
+			pr_err("%s: sm_work re-entered %d times within 2s (state %s)\n",
+			       __func__, mdwc->sm_rapid_entries, state);
+			dump_stack();
+		}
+	} else {
+		mdwc->sm_rapid_entries = 1;
+	}
+	mdwc->sm_last_entry = ktime_get();
 
 	/* Check OTG state */
 	switch (mdwc->drd_state) {
