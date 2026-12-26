@@ -3026,6 +3026,20 @@ static void dwc3_ext_event_notify(struct dwc3_msm *mdwc)
 		return;
 	}
 
+	/*
+	 * EXPERIMENT E: a fresh attach supersedes a pending "wait for LPM"
+	 * barrier left behind by dwc3_msm_resume().  That barrier is only
+	 * cleared by dwc3_msm_suspend(); when no further suspend comes (the
+	 * resumed controller stays awake) the state machine ignores every
+	 * later attach: logs show "vbus connected ... lpm 0, drd_state 1"
+	 * with no peripheral bind or xhci.  Clear it when a cable is present.
+	 */
+	if (mdwc->vbus_active && test_bit(WAIT_FOR_LPM, &mdwc->inputs)) {
+		dev_info(mdwc->dev, "%s: clear WAIT_FOR_LPM on attach\n",
+			 __func__);
+		clear_bit(WAIT_FOR_LPM, &mdwc->inputs);
+	}
+
 	queue_delayed_work(mdwc->sm_usb_wq, &mdwc->sm_work, 0);
 }
 
