@@ -2708,10 +2708,16 @@ static int dwc3_msm_suspend(struct dwc3_msm *mdwc, bool enable_wakeup)
 	/* Perform controller power collapse */
 	if (!(mdwc->in_host_mode || mdwc->in_device_mode) ||
 	      mdwc->in_restart) {
-		mdwc->lpm_flags |= MDWC3_POWER_COLLAPSE;
-		dev_dbg(mdwc->dev, "%s: power collapse\n", __func__);
-		dwc3_msm_config_gdsc(mdwc, 0);
-		clk_disable_unprepare(mdwc->sleep_clk);
+		/*
+		 * EXPERIMENT D: keep the GDSC and sleep_clk on.  Experiment C
+		 * showed the crash requires the LPM entry, and this keeps the
+		 * rest of the suspend path (clocks off, PHY suspend, in_lpm,
+		 * WAIT_FOR_LPM handshake) so the OTG state machine and
+		 * re-enumeration still work.  If the crashes stop, the GDSC /
+		 * sleep_clk collapse is the part that matters.
+		 */
+		dev_dbg(mdwc->dev, "%s: power collapse skipped (exp D)\n",
+			__func__);
 	} else if (dwc->gdsc_collapse_in_host_suspend && mdwc->in_host_mode) {
 		dev_dbg(mdwc->dev, "Collapse GDSC in host mode bus suspend\n");
 		dwc3_msm_config_gdsc(mdwc, 0);
