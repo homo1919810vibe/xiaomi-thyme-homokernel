@@ -21,6 +21,7 @@
 #include <linux/usb/typec.h>
 #include <linux/usb/usbpd.h>
 #include <linux/pmic-voter.h>
+#include <linux/input/qpnp-power-on.h>
 #include "usbpd.h"
 #include "ps5169.h"
 
@@ -3657,6 +3658,10 @@ static void usbpd_set_state(struct usbpd *pd, enum usbpd_state next_state)
 	if (pd->hard_reset_recvd) /* let usbpd_sm handle it */
 		return;
 
+	/* breadcrumb 0x60..0x6f: PD state changed */
+	if (next_state < 0x10)
+		qpnp_pon_breadcrumb(0x60 + next_state);
+
 	usbpd_dbg(&pd->dev, "%s -> %s\n",
 			usbpd_state_strings[pd->current_state],
 			usbpd_state_strings[next_state]);
@@ -3731,6 +3736,8 @@ static void handle_disconnect(struct usbpd *pd)
 {
 	union power_supply_propval val = {0};
 	union power_supply_propval pval;
+
+	qpnp_pon_breadcrumb(0x70);
 
 	if (pd->vconn_enabled) {
 		regulator_disable(pd->vconn);

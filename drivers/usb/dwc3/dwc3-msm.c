@@ -1822,6 +1822,8 @@ static void dwc3_restart_usb_work(struct work_struct *w)
 	struct dwc3 *dwc = platform_get_drvdata(mdwc->dwc3);
 	unsigned int timeout = 50;
 
+	/* breadcrumb 0x50: restart_usb_work */
+	qpnp_pon_breadcrumb(0x50);
 	dev_dbg(mdwc->dev, "%s\n", __func__);
 
 	if (atomic_read(&dwc->in_lpm) || (dwc->dr_mode != USB_DR_MODE_OTG
@@ -1862,7 +1864,9 @@ static void dwc3_restart_usb_work(struct work_struct *w)
 		dwc3_resume_work(&mdwc->resume_work);
 
 	dwc->err_evt_seen = false;
+	qpnp_pon_breadcrumb(0x51);
 	flush_delayed_work(&mdwc->sm_work);
+	qpnp_pon_breadcrumb(0x52);
 }
 
 static int msm_dwc3_usbdev_notify(struct notifier_block *self,
@@ -1970,7 +1974,9 @@ static void dwc3_msm_vbus_draw_work(struct work_struct *w)
 			vbus_draw_work);
 	struct dwc3 *dwc = platform_get_drvdata(mdwc->dwc3);
 
+	qpnp_pon_breadcrumb(0x53);
 	dwc3_msm_gadget_vbus_draw(mdwc, dwc->vbus_draw);
+	qpnp_pon_breadcrumb(0x54);
 }
 
 static void dwc3_gsi_event_buf_alloc(struct dwc3 *dwc)
@@ -3018,6 +3024,8 @@ static void dwc3_ext_event_notify(struct dwc3_msm *mdwc)
 static void dwc3_resume_work(struct work_struct *w)
 {
 	struct dwc3_msm *mdwc = container_of(w, struct dwc3_msm, resume_work);
+
+	qpnp_pon_breadcrumb(0x56);
 	struct dwc3 *dwc = platform_get_drvdata(mdwc->dwc3);
 	union extcon_property_value val;
 	unsigned int extcon_id;
@@ -4400,6 +4408,8 @@ static void msm_dwc3_perf_vote_work(struct work_struct *w)
 						perf_vote_work.work);
 	struct dwc3 *dwc = platform_get_drvdata(mdwc->dwc3);
 	bool in_perf_mode = false;
+
+	qpnp_pon_breadcrumb(0x55);
 
 	if (dwc->irq_cnt >= PM_QOS_THRESHOLD)
 		in_perf_mode = true;
