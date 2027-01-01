@@ -361,8 +361,9 @@ if [ "${TARGET_OS}" = "miui" ]; then
     # bringing up its services and the device reboots at the splash.
     # MILLET_BINDER_GKI reaches into binder internals that 4.19 keeps
     # private to drivers/android/binder.c, so the tree does not build it.
-    # MILLET_BINDER calls oem_register_binder_hook(), which only that file
-    # provides, so the pair stays off together.
+    # MILLET_BINDER uses the non-GKI OEM binder hooks instead; binder.c
+    # provides oem_register_binder_hook() and calls the hook set from the
+    # transaction, reply, wait and buffer-allocation paths.
     cfg_set \
         'CONFIG_LSM="lockdown,yama,loadpin,safesetid,integrity,selinux,smack,tomoyo,apparmor,bpf"' \
         'CONFIG_MIHW=y' \
@@ -373,7 +374,7 @@ if [ "${TARGET_OS}" = "miui" ]; then
         'CONFIG_MILLET_PKG=y' \
         'CONFIG_MILLET_HS=y' \
         'CONFIG_MI_MEM_ENGINE=y' \
-        '# CONFIG_MILLET_BINDER is not set' \
+        'CONFIG_MILLET_BINDER=y' \
         '# CONFIG_MILLET_BINDER_GKI is not set' \
         'CONFIG_XLOGCHAR=y'
 fi

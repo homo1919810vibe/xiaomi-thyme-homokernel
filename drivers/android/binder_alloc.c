@@ -36,6 +36,12 @@
 #include <trace/hooks/binder.h>
 #endif
 #include "binder_trace.h"
+#ifdef CONFIG_MILLET_BINDER
+#include "../mihw/millet/uapi/millet.h"
+#include "../mihw/millet/binder_oem.h"
+extern struct task_struct *binder_buff_owner(struct binder_alloc *alloc);
+extern struct oem_binder_hook oem_binder_hook_set;
+#endif
 
 struct list_lru binder_alloc_lru;
 
@@ -439,6 +445,19 @@ static struct binder_buffer *binder_alloc_new_buf_locked(
 
 #ifdef CONFIG_MIHW
 	trace_android_vh_binder_alloc_new_buf_locked(size, alloc, is_async);
+#endif
+#ifdef CONFIG_MILLET_BINDER
+	if (oem_binder_hook_set.oem_buf_overflow_hook && is_async
+		&& ((alloc->free_async_space < oem_binder_hook_set.oem_wahead_thresh
+		* (size + sizeof(struct binder_buffer)))
+		|| (alloc->free_async_space < oem_binder_hook_set.oem_wahead_space))) {
+			struct task_struct *owner;
+			owner = binder_buff_owner(alloc);
+
+			if (owner)
+				oem_binder_hook_set.oem_buf_overflow_hook(owner, current,
+						current->pid, false, 0);
+	}
 #endif
 
 	if (is_async && alloc->free_async_space < size) {
